@@ -54,18 +54,18 @@ Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 | Cartella | Cosa fa |
 |---|---|
 | `propsim/` | Simulatore Monte Carlo di challenge e conti finanziati. Gestisce floor statico, trailing di fine giornata o intraday (con MFE dei trade), perdita giornaliera, giorni minimi, consistenza, payout, split, fee, abbonamenti e attivazione. È verificato contro i risultati teorici. |
-| `validation/` | Dice se un backtest prova qualcosa: PSR, **Deflated Sharpe** (corregge per il numero di varianti provate), track record minimo, PBO/CSCV, bootstrap a blocchi e drawdown Monte Carlo. Include un lettore di CSV e degli export "Deals/Affari" di MT5. |
+| `validation/` | Dice se un backtest prova qualcosa: PSR, **Deflated Sharpe** (corregge per il numero di varianti provate), track record minimo, PBO/CSCV, bootstrap a blocchi e drawdown Monte Carlo. Include un lettore di CSV e degli export "Deals/Affari" di MT5. `oos_monitor` traccia le rette PROMUOVI/FERMA del test sequenziale (SPRT) per il periodo dopo il sigillo. |
 | `research/` | Esperimenti sull'oro (ingressi casuali, regimi, progressione dei lotti) e trend following giornaliero. |
 | `data/` | Downloader dell'archivio pubblico Binance (`data.binance.vision`). I dati scaricati non vengono versionati. |
 | `results/` | Tabelle e grafici generati. |
-| `tests/` | 17 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D). |
+| `tests/` | 18 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D). |
 
 ## Uso
 
 ```bash
 cd trading-research
 pip install -r requirements.txt
-python -m pytest                                   # 17 test
+python -m pytest                                   # 18 test
 
 # dati (oro: PAXG e XAUUSDT perpetual; cripto giornaliere)
 python -m data.binance --market um   --symbol XAUUSDT  --interval 1m --start 2025-12 --end 2026-10
@@ -78,6 +78,9 @@ python -m research.trend_following                 # trend         -> results/tr
 
 # verdetto su un TUO backtest (CSV con colonna profitto + data di chiusura)
 python -m validation.analyze --csv i_miei_trade.csv --trials 200 --cost-per-trade 0.3
+
+# dopo aver sigillato una strategia: rette PROMUOVI/FERMA decise prima (test sequenziale)
+python -m validation.oos_monitor --dev pnl_giornaliero_sviluppo.csv --oos pnl_giornaliero_nuovo.csv
 ```
 
 ### Simulare la propria prop e la propria strategia
@@ -111,9 +114,9 @@ strategia_reale = Strategy(name="R reali", r_samples=[1.2, -1, -1, 2.5, 0.4, -1]
    e target intrabar.
 5. **Confronta col caso.** Lo stesso sistema con ingressi casuali, stesse uscite e stesso
    dimensionamento: deve fare nettamente meglio.
-6. **Sigilla e aspetta.** Fissa le regole, poi lascia girare sui dati nuovi per il numero di
-   giorni che indica `min_track_record_length`, senza toccare nulla. Decidi prima i criteri
-   di stop.
+6. **Sigilla e aspetta.** Fissa le regole, poi lascia girare sui dati nuovi senza toccare
+   nulla. Decidi prima le soglie di promozione e di stop con `validation.oos_monitor`; per
+   una stima della durata usa `min_track_record_length`.
 7. **Niente martingala, griglie o medie di carico.** Non cambiano l'aspettativa: spostano il
    rischio nella coda, dove il backtest non lo vede.
 

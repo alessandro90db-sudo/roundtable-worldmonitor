@@ -74,3 +74,16 @@ def test_verdict_on_noise_and_on_mt5_deals(tmp_path):
 
 def test_sharpe_basic():
     assert sharpe([1, 1, 1, 1]) != sharpe([1, 2, 3, 4])
+
+
+def test_sprt_boundaries_and_error_rates():
+    from validation.oos_monitor import SPRT, simulate_sprt
+    t = SPRT(mu1=2.0, sigma=20.0, alpha=0.05, beta=0.20)
+    assert t.upper_intercept > 0 > t.lower_intercept
+    assert t.decide(t.upper_intercept + 1, 0) == "PROMUOVI"
+    assert t.decide(t.lower_intercept - 1, 0) == "FERMA"
+    assert t.decide(0.0, 10) == "ASPETTA"
+    p0, _ = simulate_sprt(t, 0.0, n_sims=3000, max_days=4000)
+    p1, _ = simulate_sprt(t, 2.0, n_sims=3000, max_days=4000)
+    assert p0 < 0.07          # ~alpha (il test discreto e' leggermente conservativo)
+    assert p1 > 0.75          # ~1 - beta
