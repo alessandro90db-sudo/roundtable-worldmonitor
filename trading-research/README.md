@@ -1,0 +1,126 @@
+# trading-research
+
+Strumenti ed esperimenti per una domanda precisa: **come fanno alcuni a "passare prop firm a
+raffica" o a mostrare bot che guadagnano, mentre test dopo test non si trova un sistema
+automatico che produca guadagni stabili?**
+
+Tutto è riproducibile: simulatore Monte Carlo delle challenge, verifica statistica dei
+backtest ed esperimenti su dati reali (oro e cripto, archivio pubblico di Binance).
+
+## Cosa abbiamo trovato
+
+1. **Passare una challenge non dimostra di avere un vantaggio.** Con aspettativa zero (una
+   moneta), una 2-step 10%/5% con perdita massima del 10% si passa **nel 33% dei casi con
+   qualunque dimensionamento**. È il teorema dell'arresto opzionale: nessun money management
+   crea vantaggio. Cambia solo il *quando*. Rischiando tutto lo spazio disponibile si passano
+   entrambe le fasi in circa 8 giorni (il minimo consentito), e **su 10 conti la probabilità di almeno un payout è del 92%**. Così nascono i
+   contenuti "passo una prop dopo l'altra": molta varianza, tanti tentativi, e si mostrano solo
+   quelli andati bene.
+2. **Il vero "gioco" sono le regole della prop, non il mercato.** Su una 2-step senza regole
+   di consistenza, uno stile a varianza massima e costi bassi ha nel modello un valore atteso
+   positivo per tentativo **anche senza vantaggio**: +1,5k…2,2k $ su un 100k. Le regole di
+   consistenza, i giorni vincenti minimi e il drawdown trailing intraday lo annullano o lo
+   rendono negativo. È per questo che le prop cambiano continuamente le regole. In più si
+   riservano di negare i payout per "gambling".
+3. **Il trader medio ha un vantaggio negativo.** Con −0,10R per trade passa solo il 4% e un
+   payout arriva all'1,8%, in linea con le statistiche pubblicate dalle prop (9–36% di
+   valutazioni passate, circa il 7% degli acquirenti arriva a un payout).
+4. **Con un vantaggio vero le prop sarebbero un affare.** Con +0,05R per trade passa l'80%,
+   con un payout medio di circa 16k $ l'anno su un 100k. Corollario: se con rischio prudente
+   (0,25–0,5%) non passi quasi mai, il vantaggio non c'è (ancora).
+5. **Win rate alta e profit factor > 1,5 si ottengono anche a caso.** Con ingressi casuali
+   sull'oro, TP piccolo e SL largo, la win rate è circa 80% per pura geometria. Nel rally di
+   dicembre 2025 – gennaio 2026, il **36% dei sistemi casuali solo-long ha PF > 1,5**. Nel
+   ribasso successivo gli stessi sistemi perdono nel 97% dei casi. Aumentare il lotto dopo le
+   perdite non cambia il PF e aumenta il drawdown.
+6. **Un vantaggio documentato esiste, ma non dà stabilità mensile.** Trend following
+   giornaliero su 13 cripto più l'oro, costi inclusi e senza leva: Sharpe circa 1,3, CAGR
+   circa 26%, drawdown massimo −25%, solo il 55% dei mesi positivo, un anno a −14%.
+   Ottimizzare il parametro anno per anno (walk-forward) ha reso **meno** della media semplice
+   dei parametri.
+7. **Dati sporchi creano vantaggi finti.** Sui dati a 1 minuto illiquidi (PAXG prima del
+   2025), gli ingressi casuali sembravano profittevoli (PF 1,4) per il rimbalzo bid/ask. Sul
+   contratto liquido il vantaggio sparisce. Lo stesso vale per i backtest MT5 "solo prezzi di
+   apertura" o con spread irrealistici.
+
+Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
+[`results/gold_experiments.md`](results/gold_experiments.md),
+[`results/trend_following.md`](results/trend_following.md).
+
+![passaggio vs edge](results/propsim_pass_vs_edge.png)
+
+## Contenuto
+
+| Cartella | Cosa fa |
+|---|---|
+| `propsim/` | Simulatore Monte Carlo di challenge e conti finanziati. Gestisce floor statico, trailing di fine giornata o intraday (con MFE dei trade), perdita giornaliera, giorni minimi, consistenza, payout, split, fee, abbonamenti e attivazione. È verificato contro i risultati teorici. |
+| `validation/` | Dice se un backtest prova qualcosa: PSR, **Deflated Sharpe** (corregge per il numero di varianti provate), track record minimo, PBO/CSCV, bootstrap a blocchi e drawdown Monte Carlo. Include un lettore di CSV e degli export "Deals/Affari" di MT5. |
+| `research/` | Esperimenti sull'oro (ingressi casuali, regimi, progressione dei lotti) e trend following giornaliero. |
+| `data/` | Downloader dell'archivio pubblico Binance (`data.binance.vision`). I dati scaricati non vengono versionati. |
+| `results/` | Tabelle e grafici generati. |
+| `tests/` | 17 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D). |
+
+## Uso
+
+```bash
+cd trading-research
+pip install -r requirements.txt
+python -m pytest                                   # 17 test
+
+# dati (oro: PAXG e XAUUSDT perpetual; cripto giornaliere)
+python -m data.binance --market um   --symbol XAUUSDT  --interval 1m --start 2025-12 --end 2026-10
+python -m data.binance --market spot --symbol PAXGUSDT --interval 1m --start 2020-08 --end 2026-10
+python -m data.binance --market spot --symbol BTCUSDT  --interval 1d --start 2017-08 --end 2026-10
+
+python -m propsim.run_scenarios                    # tabelle prop  -> results/propsim_results.md
+python -m research.gold_experiments                # oro           -> results/gold_experiments.md
+python -m research.trend_following                 # trend         -> results/trend_following.md
+
+# verdetto su un TUO backtest (CSV con colonna profitto + data di chiusura)
+python -m validation.analyze --csv i_miei_trade.csv --trials 200 --cost-per-trade 0.3
+```
+
+### Simulare la propria prop e la propria strategia
+
+```python
+from propsim.rules import PhaseRules, FundedRules, FirmRules, Strategy, with_expectancy
+from propsim.engine import simulate_firm
+
+mia_prop = FirmRules(
+    name="La mia prop 50k", account_size=50_000, fee=300,
+    phases=(PhaseRules(profit_target=0.08, max_loss=0.08, daily_loss=0.04, min_trading_days=3),),
+    funded=FundedRules(max_loss=0.08, daily_loss=0.04, profit_split=0.8, payout_every_days=14),
+)
+# aspettativa per trade in R (netta), rischio per trade, trade al giorno
+strategia = with_expectancy("mio sistema", 0.03, reward_risk=1.5, risk_per_trade=0.005, trades_per_day=4)
+print(simulate_firm(mia_prop, strategia, n=20_000).summary())
+
+# oppure ricampionando gli R reali dei propri trade
+strategia_reale = Strategy(name="R reali", r_samples=[1.2, -1, -1, 2.5, 0.4, -1], risk_per_trade=0.005)  # i tuoi R
+```
+
+## Protocollo per non ingannarsi
+
+1. **Ipotesi prima dei dati.** Scrivi perché la strategia dovrebbe guadagnare e contro chi.
+   Se non lo sai spiegare, probabilmente stai adattando il rumore.
+2. **Conta i tentativi.** Ogni parametro, filtro, modello o versione provata (anche quelle
+   scartate) entra nel `--trials` del Deflated Sharpe.
+3. **Costi realistici o peggiori.** Spread reale, commissioni, slippage e latenza, e un test
+   con costi raddoppiati. Se il vantaggio per trade è dello stesso ordine dei costi, è fragile.
+4. **Dati di qualità.** Tick reali o 1 minuto liquido; mai "solo prezzi di apertura" con stop
+   e target intrabar.
+5. **Confronta col caso.** Lo stesso sistema con ingressi casuali, stesse uscite e stesso
+   dimensionamento: deve fare nettamente meglio.
+6. **Sigilla e aspetta.** Fissa le regole, poi lascia girare sui dati nuovi per il numero di
+   giorni che indica `min_track_record_length`, senza toccare nulla. Decidi prima i criteri
+   di stop.
+7. **Niente martingala, griglie o medie di carico.** Non cambiano l'aspettativa: spostano il
+   rischio nella coda, dove il backtest non lo vede.
+
+## Limiti
+
+I preset delle prop sono **approssimazioni** di regolamenti tipici e vanno verificati sul
+sito ufficiale. Il modello presume che i payout vengano pagati, che lo stile non venga
+contestato e che la prop resti solvibile. PAXG è un proxy dell'oro (24/7, liquidità
+diversa). I risultati cripto 2020–2021 riflettono un mercato eccezionale. Nulla qui è un
+consiglio finanziario.
