@@ -43,7 +43,23 @@ backtest ed esperimenti su dati reali (oro e cripto, archivio pubblico di Binanc
    contratto liquido il vantaggio sparisce. Lo stesso vale per i backtest MT5 "solo prezzi di
    apertura" o con spread irrealistici.
 
+8. **Sulle prop un vantaggio vero funziona, ma è lento.** Ho simulato un portafoglio trend
+   following su una 2-step da 100k, con l'EA che chiude all'80% dei limiti. Con uno Sharpe
+   realistico di 0,6 e volatilità 8%: **54%** di probabilità di essere finanziati, ma in una
+   mediana di **circa 15 mesi**, con un netto atteso di circa +5,2k $ per tentativo. Senza
+   vantaggio conviene solo la "lotteria" ad alta volatilità, che le prop limitano.
+9. **L'oro intraday non offre vantaggi semplici.** Ho testato tre ipotesi fissate in anticipo,
+   dentro (2021–2025) e fuori campione (dicembre 2025 – ottobre 2026), con i costi.
+   - **H1, sessione asiatica long e New York short:** stesso segno nei due periodi, ma non
+     significativo.
+   - **H2, breakout del range di apertura COMEX:** perde in modo sistematico (t −3,7 dentro,
+     −2,8 fuori campione).
+   - **H3, momentum intraday:** nessun effetto.
+
 Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
+[`results/prop_portfolio.md`](results/prop_portfolio.md),
+[`results/gold_intraday.md`](results/gold_intraday.md),
+[`results/trend_portfolio_ea_logic.md`](results/trend_portfolio_ea_logic.md),
 [`results/gold_experiments.md`](results/gold_experiments.md),
 [`results/trend_following.md`](results/trend_following.md).
 
@@ -53,19 +69,20 @@ Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 
 | Cartella | Cosa fa |
 |---|---|
-| `propsim/` | Simulatore Monte Carlo di challenge e conti finanziati. Gestisce floor statico, trailing di fine giornata o intraday (con MFE dei trade), perdita giornaliera, giorni minimi, consistenza, payout, split, fee, abbonamenti e attivazione. È verificato contro i risultati teorici. |
+| `propsim/` | Simulatore Monte Carlo di challenge e conti finanziati, a singoli trade o con i rendimenti giornalieri di una strategia (`portfolio.py`). Gestisce floor statico, trailing di fine giornata o intraday (con MFE dei trade), perdita giornaliera, giorni minimi, consistenza, payout, split, fee, abbonamenti e attivazione. È verificato contro i risultati teorici. |
 | `validation/` | Dice se un backtest prova qualcosa: PSR, **Deflated Sharpe** (corregge per il numero di varianti provate), track record minimo, PBO/CSCV, bootstrap a blocchi e drawdown Monte Carlo. Include un lettore di CSV e degli export "Deals/Affari" di MT5. `oos_monitor` traccia le rette PROMUOVI/FERMA del test sequenziale (SPRT) per il periodo dopo il sigillo. |
-| `research/` | Esperimenti sull'oro (ingressi casuali, regimi, progressione dei lotti) e trend following giornaliero. |
+| `research/` | Esperimenti sull'oro (ingressi casuali, regimi, progressione dei lotti, ipotesi intraday), trend following giornaliero e la versione Python di riferimento della logica dell'EA (`trend_portfolio.py`). |
+| `mt5/` | **EA per MetaTrader 5** `TrendPortfolio_PropGuard.mq5`: portafoglio trend following multi-strumento con volatilità obiettivo e protezione delle regole prop. Guida in italiano in [`mt5/LEGGIMI.md`](mt5/LEGGIMI.md). In `mt5/tools/` ci sono il controllo di sintassi con g++ e un mini-simulatore che esegue la logica dell'EA e la confronta con Python. |
 | `data/` | Downloader dell'archivio pubblico Binance (`data.binance.vision`). I dati scaricati non vengono versionati. |
 | `results/` | Tabelle e grafici generati. |
-| `tests/` | 18 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D). |
+| `tests/` | 21 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); l'EA ha la stessa logica della versione Python e le protezioni funzionano. |
 
 ## Uso
 
 ```bash
 cd trading-research
 pip install -r requirements.txt
-python -m pytest                                   # 18 test
+python -m pytest                                   # 21 test
 
 # dati (oro: PAXG e XAUUSDT perpetual; cripto giornaliere)
 python -m data.binance --market um   --symbol XAUUSDT  --interval 1m --start 2025-12 --end 2026-10
@@ -75,6 +92,10 @@ python -m data.binance --market spot --symbol BTCUSDT  --interval 1d --start 201
 python -m propsim.run_scenarios                    # tabelle prop  -> results/propsim_results.md
 python -m research.gold_experiments                # oro           -> results/gold_experiments.md
 python -m research.trend_following                 # trend         -> results/trend_following.md
+python -m research.trend_portfolio                 # logica EA     -> results/trend_portfolio_ea_logic.md
+python -m research.gold_intraday                   # oro intraday  -> results/gold_intraday.md
+python -m propsim.portfolio                        # prop + trend  -> results/prop_portfolio.md
+python mt5/tools/ea_logic_test.py                  # EA vs Python e protezioni
 
 # verdetto su un TUO backtest (CSV con colonna profitto + data di chiusura)
 python -m validation.analyze --csv i_miei_trade.csv --trials 200 --cost-per-trade 0.3
