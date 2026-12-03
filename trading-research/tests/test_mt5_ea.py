@@ -1,0 +1,29 @@
+"""Test dell'EA MT5: sintassi (g++) e logica (simulatore C++ vs versione Python)."""
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+EA = ROOT / "mt5" / "TrendPortfolio_PropGuard.mq5"
+DATA = ROOT / "data" / "raw" / "spot" / "BTCUSDT" / "1d"
+
+needs_gpp = pytest.mark.skipif(shutil.which("g++") is None, reason="g++ non disponibile")
+
+
+@needs_gpp
+def test_ea_syntax():
+    res = subprocess.run([sys.executable, str(ROOT / "mt5" / "tools" / "mql5_syntax_check.py"), str(EA)],
+                         capture_output=True, text=True, cwd=ROOT)
+    assert res.returncode == 0, res.stdout + res.stderr
+
+
+@needs_gpp
+@pytest.mark.skipif(not DATA.exists(), reason="dati giornalieri non scaricati (data/binance.py)")
+def test_ea_logic_matches_python_and_guard_works():
+    res = subprocess.run([sys.executable, str(ROOT / "mt5" / "tools" / "ea_logic_test.py")],
+                         capture_output=True, text=True, cwd=ROOT, timeout=900)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "ESITO: OK" in res.stdout

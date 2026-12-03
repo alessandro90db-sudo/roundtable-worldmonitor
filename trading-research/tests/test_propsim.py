@@ -85,3 +85,22 @@ def test_helpers():
     assert fair_pass_prob_trailing(0.06, 0.04, True) == pytest.approx(math.exp(-1) * 0.04 / 0.06)
     s = with_expectancy("x", -0.05, reward_risk=2.0, cost_r=0.05)
     assert s.expectancy_r == pytest.approx(-0.05)
+
+
+def test_portfolio_guard_creates_no_free_edge():
+    """Con rendimenti giornalieri a media zero lo stop dell'EA non deve creare valore atteso."""
+    from propsim.portfolio import Guard, block_bootstrap, run_funded, run_phase
+    r = np.random.default_rng(3)
+    sd = 0.10 / math.sqrt(365)
+    base = r.normal(0, sd, 100_000)
+    base -= base.mean()
+    n = 8000
+    paths = block_bootstrap(base, n, 4000, 20, r)
+    start = np.zeros(n, dtype=np.int64)
+    act = np.ones(n, dtype=bool)
+    ph = PhaseRules(profit_target=0.10, max_loss=0.10, daily_loss=0.05)
+    passed, _ = run_phase(paths, start, act, ph, Guard(0.8), 3999, sd, np.random.default_rng(1))
+    assert abs(passed.mean() - 0.08 / 0.18) < 0.025
+    pay, _ = run_funded(paths, start, act, FundedRules(max_loss=0.10, payout_every_days=10), Guard(0.8),
+                        3999, sd, np.random.default_rng(2))
+    assert abs(pay.mean() - 0.8 * 0.08) < 0.006

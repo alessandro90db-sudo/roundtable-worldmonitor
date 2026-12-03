@@ -1,0 +1,184 @@
+"""Implementazione di riferimento (Python) della logica dell'EA TrendPortfolio per MT5.
+
+Stessa logica, stessi parametri dell'EA in `mt5/TrendPortfolio_PropGuard.mq5`:
+  1. segnale per strumento = media dei segni dei rendimenti a 20/60/120/250 giorni
+     (long/short, oppure long/flat);
+  2. peso grezzo = segnale / volatilita' (60 giorni) dello strumento;
+  3. scala unica perche' la volatilita' STIMATA del portafoglio (matrice di covarianza a
+     60 giorni) sia pari all'obiettivo (es. 8% annuo);
+  4. tetti: peso massimo per strumento e leva lorda massima;
+  5. ribilanciamento giornaliero solo se la posizione si discosta piu' di una soglia.
+
+Serve per (a) controllare che l'EA calcoli gli stessi pesi e (b) stimare il comportamento
+atteso. Qui lo si prova sulle cripto + oro (gli unici dati multi-strumento disponibili
+nell'archivio pubblico); l'EA e' pensato per CFD diversificati (indici, materie prime, valute).
+
+    python -m research.trend_portfolio
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from validation.stats import deflated_sharpe, moments, probabilistic_sharpe, sharpe
+
+RESULTS = Path(__file__).resolve().parents[1] / "results"
+
+
+@dataclass(frozen=True)
+class Params:
+    lookbacks: tuple[int, ...] = (20, 60, 120, 250)
+    allow_short: bool = True
+    vol_days: int = 60
+    target_vol: float = 0.08          # volatilita' annua obiettivo del portafoglio
+    max_gross: float = 3.0            # esposizione lorda massima (somma |pesi|)
+    max_weight: float = 0.5           # |peso| massimo per strumento
+    rebalance_threshold: float = 0.25  # ribilancia se |obiettivo - attuale| > 25% dell'obiettivo
+    annualization: int = 252
+
+
+def signals(closes: pd.DataFrame, p: Params) -> pd.DataFrame:
+    sig = []
+    for lb in p.lookbacks:
+        mom = closes / closes.shift(lb) - 1.0
+        s = np.sign(mom) if p.allow_short else (mom > 0).astype(float)
+        sig.append(s)
+    out = sum(sig) / len(sig)
+    return out.where(closes.shift(max(p.lookbacks)).notna())
+
+
+def target_weights_row(sig: np.ndarray, rets_window: np.ndarray, p: Params) -> np.ndarray:
+    """Pesi obiettivo per un giorno. rets_window: (vol_days x N) rendimenti log giornalieri."""
+    n = sig.size
+    w = np.zeros(n)
+    ok = ~np.isnan(sig) & (np.isfinite(rets_window).sum(axis=0) >= p.vol_days * 0.8)
+    if not ok.any():
+        return w
+    r = np.where(np.isfinite(rets_window[:, ok]), rets_window[:, ok], 0.0)
+    vol = r.std(axis=0, ddof=1) * math.sqrt(p.annualization)
+    vol = np.where(vol > 1e-9, vol, np.nan)
+    raw = np.nan_to_num(sig[ok] / vol)
+    if not np.any(raw):
+        return w
+    cov = np.cov(r, rowvar=False, ddof=1) * p.annualization
+    cov = np.atleast_2d(cov)
+    port_vol = math.sqrt(max(float(raw @ cov @ raw), 1e-18))
+    ww = raw * (p.target_vol / port_vol)
+    ww = np.clip(ww, -p.max_weight, p.max_weight)
+    gross = np.abs(ww).sum()
+    if gross > p.max_gross:
+        ww *= p.max_gross / gross
+    w[ok] = ww
+    return w
+
+
+def backtest(closes: pd.DataFrame, p: Params, cost: float = 0.0005) -> tuple[pd.Series, pd.DataFrame]:
+    """Rendimenti giornalieri del portafoglio con un giorno di ritardo e soglia di ribilanciamento.
+
+    cost: costo per unita' di nozionale scambiato (0,05% ~ spread+commissioni CFD su indici/oro).
+    """
+    logr = np.log(closes / closes.shift(1))
+    sig = signals(closes, p)
+    simple = closes.pct_change(fill_method=None).fillna(0.0).to_numpy()
+    lr = logr.to_numpy()
+    sg = sig.to_numpy()
+    t_n, n = closes.shape
+    held = np.zeros(n)
+    port = np.zeros(t_n)
+    weights = np.zeros((t_n, n))
+    start = max(p.lookbacks) + p.vol_days + 2
+    for t in range(start, t_n):
+        # rendimento di oggi con i pesi decisi ieri
+        port[t] = float(held @ simple[t])
+        # decisione a fine giornata (eseguita il giorno dopo)
+        tgt = target_weights_row(sg[t], lr[t - p.vol_days + 1: t + 1], p)
+        change = np.abs(tgt - held) > p.rebalance_threshold * np.maximum(np.abs(tgt), 1e-12)
+        change |= (tgt == 0) & (held != 0)
+        new = np.where(change, tgt, held)
+        port[t] -= cost * np.abs(new - held).sum()
+        held = new
+        weights[t] = held
+    idx = closes.index
+    return pd.Series(port, index=idx).iloc[start:], pd.DataFrame(weights, index=idx, columns=closes.columns).iloc[start:]
+
+
+def metrics(r: pd.Series, n_trials: int = 1, periods: int = 365) -> dict:
+    eq = (1 + r).cumprod()
+    years = len(r) / periods
+    sr_d = sharpe(r)
+    sk, ku = moments(r)
+    yearly = (1 + r).resample("YE").prod() - 1
+    monthly = (1 + r).resample("ME").prod() - 1
+    return {
+        "CAGR": eq.iloc[-1] ** (1 / years) - 1,
+        "Vol": r.std() * math.sqrt(periods),
+        "Sharpe": sr_d * math.sqrt(periods),
+        "MaxDD": (eq / eq.cummax() - 1).min(),
+        "Anno peggiore": yearly.min(),
+        "Mesi positivi": (monthly > 0).mean(),
+        "PSR": probabilistic_sharpe(sr_d, r.size, sk, ku),
+        "DSR": deflated_sharpe(sr_d, r.size, n_trials, sk, ku)[0],
+    }
+
+
+def main() -> None:
+    from research.trend_following import load_closes
+
+    closes = load_closes()
+    rows = []
+    variants = {
+        "Long/short, vol 8%": Params(allow_short=True, target_vol=0.08, annualization=365),
+        "Long/flat, vol 8%": Params(allow_short=False, target_vol=0.08, annualization=365),
+        "Long/short, vol 12%": Params(allow_short=True, target_vol=0.12, annualization=365),
+    }
+    curves = {}
+    for name, p in variants.items():
+        r, w = backtest(closes, p)
+        r = r[r.index >= pd.Timestamp("2020-01-01", tz="UTC")]
+        curves[name] = (1 + r).cumprod()
+        m = metrics(r, n_trials=len(variants))
+        m["Leva lorda media"] = w.abs().sum(axis=1).mean()
+        rows.append({"Variante": name, **m})
+    df = pd.DataFrame(rows)
+
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(10, 5), dpi=130)
+    for name, eq in curves.items():
+        ax.plot(eq, lw=1.6, label=name)
+    ax.set_yscale("log")
+    ax.grid(alpha=0.3, which="both")
+    ax.legend(fontsize=8)
+    ax.set_title("Logica dell'EA TrendPortfolio su cripto + oro (costi 0,05% per nozionale, scala log)")
+    fig.tight_layout()
+    fig.savefig(RESULTS / "trend_portfolio_ea_logic.png")
+    plt.close(fig)
+
+    def pct(x):
+        return f"{100 * x:.1f}%"
+
+    md = ["# Logica dell'EA TrendPortfolio: verifica in Python", "",
+          "Stessa logica dell'EA MT5 (segnali 20/60/120/250, volatilita' obiettivo con covarianza a 60 "
+          "giorni, tetti di peso e di leva, soglia di ribilanciamento 25%, un giorno di ritardo). Dati: "
+          "13 cripto + PAXG, 2020-2026. Sui CFD diversificati il rendimento atteso e' piu' basso: "
+          "la letteratura sul trend following multi-asset indica Sharpe ~0,5-0,8 al netto dei costi.", "",
+          "![ea](trend_portfolio_ea_logic.png)", "",
+          "| Variante | CAGR | Vol | Sharpe | Max DD | Anno peggiore | Mesi positivi | Leva lorda media | DSR |",
+          "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    for _, r in df.iterrows():
+        md.append(f"| {r['Variante']} | {pct(r['CAGR'])} | {pct(r['Vol'])} | {r['Sharpe']:.2f} | "
+                  f"{pct(r['MaxDD'])} | {pct(r['Anno peggiore'])} | {pct(r['Mesi positivi'])} | "
+                  f"{r['Leva lorda media']:.2f} | {pct(r['DSR'])} |")
+    (RESULTS / "trend_portfolio_ea_logic.md").write_text("\n".join(md), encoding="utf-8")
+    print("\n".join(md))
+
+
+if __name__ == "__main__":
+    main()
