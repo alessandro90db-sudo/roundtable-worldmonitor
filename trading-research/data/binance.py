@@ -117,6 +117,53 @@ def load_klines(market: str, symbol: str, interval: str,
     return df
 
 
+def download_funding(symbol: str, start: str, end: str, verbose: bool = True) -> list[Path]:
+    """Funding rate mensili dei perpetual USDT-M (es. BTCUSDT) dall'archivio pubblico."""
+    out_dir = RAW_DIR / "um" / symbol / "fundingRate"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    saved = []
+    for month in _month_range(start, end):
+        fname = f"{symbol}-fundingRate-{month}.zip"
+        dest = out_dir / fname
+        if dest.exists() and dest.stat().st_size > 0:
+            saved.append(dest)
+            continue
+        url = f"{BASE}/futures/um/monthly/fundingRate/{symbol}/{fname}"
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(url, timeout=60) as resp:
+                    dest.write_bytes(resp.read())
+                saved.append(dest)
+                break
+            except urllib.error.HTTPError as exc:
+                if exc.code == 404:
+                    break
+                time.sleep(2 ** attempt)
+            except (urllib.error.URLError, TimeoutError, ConnectionError):
+                time.sleep(2 ** attempt)
+    if verbose:
+        print(f"{symbol}: {len(saved)} mesi di funding")
+    return saved
+
+
+def load_funding(symbol: str) -> pd.Series:
+    """Serie dei funding rate (frazione per intervallo) indicizzata in UTC."""
+    folder = RAW_DIR / "um" / symbol / "fundingRate"
+    frames = []
+    for f in sorted(folder.glob(f"{symbol}-fundingRate-*.zip")):
+        with zipfile.ZipFile(f) as zf:
+            raw = zf.read(zf.namelist()[0])
+        df = pd.read_csv(io.BytesIO(raw))
+        df.columns = [c.strip() for c in df.columns]
+        frames.append(df)
+    if not frames:
+        raise FileNotFoundError(f"nessun funding per {symbol}: esegui prima download_funding")
+    df = pd.concat(frames, ignore_index=True)
+    idx = pd.to_datetime(df["calc_time"].astype("int64"), unit="ms", utc=True).dt.floor("h")
+    s = pd.Series(df["last_funding_rate"].astype(float).to_numpy(), index=idx, name=symbol)
+    return s[~s.index.duplicated(keep="first")].sort_index()
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--market", default="spot", choices=["spot", "um", "cm"])
