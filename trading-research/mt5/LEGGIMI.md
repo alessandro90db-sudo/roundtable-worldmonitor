@@ -26,6 +26,19 @@
   simulazione dà in mediana **12–16 mesi** per arrivare al conto finanziato, con circa il
   55% di probabilità (vedi `results/prop_portfolio.md`).
 
+## Versione pronta per FTMO
+
+`TrendPortfolio_FTMO.mq5` è lo stesso EA con le impostazioni già messe per la prova gratuita
+o la fase 1 di FTMO:
+
+- simboli con i nomi FTMO;
+- target 10%;
+- perdita giornaliera 5% e totale 10%;
+- azzeramento della giornata alla mezzanotte italiana (`InpDayResetHour` = 1).
+
+Se l'ora del server è uguale a quella italiana, metti `InpDayResetHour` a 0. Per la fase 2
+imposta il target a 5; sul conto finanziato a 0.
+
 ## Installazione (5 minuti)
 
 1. In MT5 apri **File → Apri cartella dati → MQL5 → Experts** e copia lì il file

@@ -14,9 +14,10 @@ needs_gpp = pytest.mark.skipif(shutil.which("g++") is None, reason="g++ non disp
 
 
 @needs_gpp
-def test_ea_syntax():
-    res = subprocess.run([sys.executable, str(ROOT / "mt5" / "tools" / "mql5_syntax_check.py"), str(EA)],
-                         capture_output=True, text=True, cwd=ROOT)
+@pytest.mark.parametrize("name", ["TrendPortfolio_PropGuard.mq5", "TrendPortfolio_FTMO.mq5"])
+def test_ea_syntax(name):
+    res = subprocess.run([sys.executable, str(ROOT / "mt5" / "tools" / "mql5_syntax_check.py"),
+                          str(ROOT / "mt5" / name)], capture_output=True, text=True, cwd=ROOT)
     assert res.returncode == 0, res.stdout + res.stderr
 
 
