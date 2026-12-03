@@ -6,6 +6,9 @@
 //| - Ogni giorno, per ogni strumento dell'elenco, calcola il segno   |
 //|   del rendimento a 20/60/120/250 giorni (barre D1 chiuse) e ne    |
 //|   fa la media: segnale tra -1 e +1 (o tra 0 e +1 se solo long).   |
+//| - CARRY (dalla v1.10): stima dagli swap del broker quanto si      |
+//|   incassa o si paga tenendo la posizione (differenziale di tassi, |
+//|   dividendi, roll) e lo aggiunge al segnale con un peso (30%).    |
 //| - Pesa ogni strumento per 1/volatilita' e scala TUTTO il          |
 //|   portafoglio perche' la volatilita' stimata (con le correlazioni |
 //|   degli ultimi 60 giorni) sia pari all'obiettivo (es. 8% annuo).  |
@@ -24,9 +27,9 @@
 //|   con anni negativi possibili. Va provato in demo prima.          |
 //+------------------------------------------------------------------+
 #property copyright "trading-research"
-#property version   "1.00"
+#property version   "1.10"
 #property description "Trend following giornaliero multi-strumento (20/60/120/250 giorni)"
-#property description "con volatilita' obiettivo, tetti di leva e protezione delle regole prop."
+#property description "+ carry dagli swap, volatilita' obiettivo, tetti di leva e protezione prop."
 
 #include <Trade/Trade.mqh>
 
@@ -47,6 +50,11 @@ input double InpMaxWeight = 0.5;            // Nozionale massimo per strumento (
 input double InpRebalanceThresholdPct = 25.0; // Ribilancia solo se scostamento > X% dell'obiettivo
 input int    InpRebalanceHour = 16;         // Ora del server dopo cui ribilanciare (1 volta/giorno)
 input double InpAnnualization = 252.0;      // Giorni di borsa per anno
+
+input group "CARRY (dagli swap del broker)"
+input double InpCarryWeight = 0.3;          // Peso del carry nel segnale (0 = solo trend)
+input double InpCarryScale = 3.0;           // Segnale carry = carry / volatilita' x scala (max +-1)
+input bool   InpCarryInTester = false;      // Usa il carry anche nel tester (usa gli swap ATTUALI, non storici)
 
 input group "PROTEZIONE PROP"
 input bool   InpUseGuard = true;            // Attiva la protezione
@@ -80,6 +88,9 @@ int      g_failCount[];
 int      g_failKey = -1;
 double   g_cacheW[];
 int      g_cacheKey = -1;
+double   g_lastTrend[];
+double   g_lastCarry[];
+double   g_carryW = 0.0;
 
 double   g_initial = 0.0;
 double   g_dayRef = 0.0;
@@ -175,10 +186,14 @@ bool ParseSymbols()
    }
    ArrayResize(g_lastRebalanceKey, g_nSym);
    ArrayResize(g_failCount, g_nSym);
+   ArrayResize(g_lastTrend, g_nSym);
+   ArrayResize(g_lastCarry, g_nSym);
    for(int j = 0; j < g_nSym; j++)
    {
       g_lastRebalanceKey[j] = -1;
       g_failCount[j] = 0;
+      g_lastTrend[j] = 0.0;
+      g_lastCarry[j] = 0.0;
    }
    return g_nSym > 0;
 }
@@ -408,6 +423,68 @@ double NotionalPerLot(const string sym)
    return price * tickValue / tickSize;
 }
 
+//====================================================================
+// CARRY DAGLI SWAP
+//====================================================================
+// Conversione: 1 unita' della valuta di profitto -> valuta del conto
+double ProfitToDeposit(const string sym)
+{
+   double tickValue = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_VALUE);
+   double tickSize  = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_SIZE);
+   double contract  = SymbolInfoDouble(sym, SYMBOL_TRADE_CONTRACT_SIZE);
+   if(tickValue <= 0.0 || tickSize <= 0.0 || contract <= 0.0)
+      return 0.0;
+   return tickValue / (tickSize * contract);
+}
+
+// Conversione: 1 unita' della valuta base -> valuta del conto
+double BaseToDeposit(const string sym)
+{
+   if(SymbolInfoString(sym, SYMBOL_CURRENCY_BASE) == SymbolInfoString(sym, SYMBOL_CURRENCY_PROFIT))
+      return ProfitToDeposit(sym);
+   return SymbolInfoDouble(sym, SYMBOL_BID) * ProfitToDeposit(sym);
+}
+
+// Rendimento annuo dello swap (frazione del nozionale) per chi tiene 1 lotto
+// long (dir = +1) o short (dir = -1). Positivo = si incassa, negativo = si paga.
+double SwapYield(const string sym, int dir)
+{
+   double swap = SymbolInfoDouble(sym, dir > 0 ? SYMBOL_SWAP_LONG : SYMBOL_SWAP_SHORT);
+   ENUM_SYMBOL_SWAP_MODE mode = (ENUM_SYMBOL_SWAP_MODE)SymbolInfoInteger(sym, SYMBOL_SWAP_MODE);
+   if(mode == SYMBOL_SWAP_MODE_DISABLED || swap == 0.0)
+      return 0.0;
+   if(mode == SYMBOL_SWAP_MODE_INTEREST_CURRENT || mode == SYMBOL_SWAP_MODE_INTEREST_OPEN)
+      return swap / 100.0;                       // gia' un tasso annuo in %
+   double npl = NotionalPerLot(sym);
+   if(npl <= 0.0)
+      return 0.0;
+   double perDay = 0.0;                          // valuta del conto, per lotto, per giorno
+   if(mode == SYMBOL_SWAP_MODE_POINTS || mode == SYMBOL_SWAP_MODE_REOPEN_CURRENT || mode == SYMBOL_SWAP_MODE_REOPEN_BID)
+      perDay = swap * SymbolInfoDouble(sym, SYMBOL_POINT) * SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_VALUE) /
+               SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_SIZE);
+   else if(mode == SYMBOL_SWAP_MODE_CURRENCY_DEPOSIT)
+      perDay = swap;
+   else if(mode == SYMBOL_SWAP_MODE_CURRENCY_PROFIT)
+      perDay = swap * ProfitToDeposit(sym);
+   else if(mode == SYMBOL_SWAP_MODE_CURRENCY_SYMBOL)
+      perDay = swap * BaseToDeposit(sym);
+   else if(mode == SYMBOL_SWAP_MODE_CURRENCY_MARGIN)
+   {
+      if(SymbolInfoString(sym, SYMBOL_CURRENCY_MARGIN) == SymbolInfoString(sym, SYMBOL_CURRENCY_PROFIT))
+         perDay = swap * ProfitToDeposit(sym);
+      else
+         perDay = swap * BaseToDeposit(sym);
+   }
+   return perDay * 365.0 / npl;                  // 7 swap a settimana (mercoledi' triplo) = 1 al giorno
+}
+
+// Carry annuo a favore di chi e' long: (swap long - swap short) / 2.
+// Il ricarico del broker, uguale sui due lati, si annulla.
+double CarryAnnual(const string sym)
+{
+   return (SwapYield(sym, 1) - SwapYield(sym, -1)) / 2.0;
+}
+
 // Segnale = media dei segni dei rendimenti sui vari orizzonti (barre D1 chiuse)
 bool SymbolSignal(const string sym, double &signal)
 {
@@ -516,7 +593,16 @@ int ComputeTargets(double &w[])
       double var = Covariance(rets, j, j, T) * InpAnnualization;
       if(var <= 0.0)
          continue;
-      raw[j] = sig / MathSqrt(var);
+      double vol = MathSqrt(var);
+      double carrySig = 0.0;
+      if(g_carryW > 0.0)
+         carrySig = MathMax(-1.0, MathMin(1.0, CarryAnnual(g_sym[j]) / vol * InpCarryScale));
+      double s = (1.0 - g_carryW) * sig + g_carryW * carrySig;
+      if(!InpAllowShort)
+         s = MathMax(s, 0.0);
+      g_lastTrend[j] = sig;
+      g_lastCarry[j] = carrySig;
+      raw[j] = s / vol;
       usable++;
    }
 
@@ -609,7 +695,8 @@ void TryRebalance()
          need = true;
       if(need)
       {
-         PrintFormat("Ribilancio %s: peso %.3f, lotti attuali %.2f -> obiettivo %.2f", sym, g_cacheW[j], cur, signedTarget);
+         PrintFormat("Ribilancio %s: trend %.2f, carry %.2f, peso %.3f, lotti attuali %.2f -> obiettivo %.2f",
+                     sym, g_lastTrend[j], g_lastCarry[j], g_cacheW[j], cur, signedTarget);
          if(!AdjustPosition(sym, signedTarget))
          {
             g_failCount[j]++;
@@ -738,6 +825,21 @@ int OnInit()
       Print("InpGuardFraction deve essere tra 0 e 1");
       return INIT_PARAMETERS_INCORRECT;
    }
+   if(InpCarryWeight < 0.0 || InpCarryWeight > 1.0)
+   {
+      Print("InpCarryWeight deve essere tra 0 e 1");
+      return INIT_PARAMETERS_INCORRECT;
+   }
+   g_carryW = InpCarryWeight;
+   if(MQLInfoInteger(MQL_TESTER) != 0 && !InpCarryInTester)
+   {
+      g_carryW = 0.0;
+      Print("Tester: carry disattivato (gli swap disponibili sono quelli di oggi, non quelli storici)");
+   }
+   for(int j = 0; j < g_nSym; j++)
+      PrintFormat("Carry stimato %s: %+.2f%% annuo (swap long %.2f, short %.2f, modalita' %d)", g_sym[j],
+                  100.0 * CarryAnnual(g_sym[j]), SymbolInfoDouble(g_sym[j], SYMBOL_SWAP_LONG),
+                  SymbolInfoDouble(g_sym[j], SYMBOL_SWAP_SHORT), (int)SymbolInfoInteger(g_sym[j], SYMBOL_SWAP_MODE));
 
    g_gv = "TP_" + IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) + "_" + IntegerToString((long)InpMagic) + "_";
    LoadState();

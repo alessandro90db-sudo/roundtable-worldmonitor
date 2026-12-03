@@ -57,12 +57,18 @@ static double CurPrice(const std::string& s) { return R_close[s][R_day - 1]; }
 static double Floating() {
   double f = 0; for (auto& p : R_pos) f += (CurPrice(p.sym) - p.open) * p.vol * (p.type == 0 ? 1 : -1); return f; }
 
+static std::map<std::string, std::pair<double, double>> R_swaps;  // swap long/short in punti
 bool SymbolSelect(const string& s, bool sel) { return R_close.count(s) > 0; }
 double SymbolInfoDouble(const string& s, ENUM_SYMBOL_INFO_DOUBLE p) {
   switch (p) { case SYMBOL_BID: case SYMBOL_ASK: return CurPrice(s); case SYMBOL_VOLUME_MIN: return 0.01;
     case SYMBOL_VOLUME_STEP: return 0.01; case SYMBOL_VOLUME_MAX: return 1e9; case SYMBOL_TRADE_TICK_VALUE: return 1.0;
-    case SYMBOL_TRADE_TICK_SIZE: return 1.0; default: return 0.0; } }
-long SymbolInfoInteger(const string& s, ENUM_SYMBOL_INFO_INTEGER p) { return p == SYMBOL_TRADE_MODE ? SYMBOL_TRADE_MODE_FULL : 2; }
+    case SYMBOL_TRADE_TICK_SIZE: return 1.0; case SYMBOL_POINT: return 0.01; case SYMBOL_TRADE_CONTRACT_SIZE: return 1.0;
+    case SYMBOL_SWAP_LONG: return R_swaps.count(s) ? R_swaps[s].first : 0.0;
+    case SYMBOL_SWAP_SHORT: return R_swaps.count(s) ? R_swaps[s].second : 0.0; default: return 0.0; } }
+long SymbolInfoInteger(const string& s, ENUM_SYMBOL_INFO_INTEGER p) {
+  if (p == SYMBOL_SWAP_MODE) return SYMBOL_SWAP_MODE_POINTS; return p == SYMBOL_TRADE_MODE ? SYMBOL_TRADE_MODE_FULL : 2; }
+string SymbolInfoString(const string& s, ENUM_SYMBOL_INFO_STRING p) { return "USD"; }
+int MQLInfoInteger(ENUM_MQL_INFO_INTEGER p) { return 0; }
 bool SymbolInfoTick(const string& s, MqlTick& t) { t.time = R_now; t.bid = t.ask = t.last = CurPrice(s); t.volume = 1; return true; }
 double AccountInfoDouble(ENUM_ACCOUNT_INFO_DOUBLE p) { return p == ACCOUNT_BALANCE ? R_balance : R_balance + Floating(); }
 long AccountInfoInteger(ENUM_ACCOUNT_INFO_INTEGER p) {
@@ -148,6 +154,8 @@ int main(int argc, char** argv) {
   while (std::getline(f, line)) { std::stringstream ss(line); std::string c; std::getline(ss, c, ','); R_dates.push_back(std::atoll(c.c_str()));
     for (auto& n : names) { std::getline(ss, c, ','); R_close[n].push_back(std::atof(c.c_str())); } }
   R_hedge = std::atoi(argv[2]) == 1; int start = std::atoi(argv[3]);
+  if (argc > 4) { std::ifstream sw(argv[4]); std::string l2; while (std::getline(sw, l2)) { std::stringstream ss(l2); std::string a, b, c;
+      std::getline(ss, a, ','); std::getline(ss, b, ','); std::getline(ss, c, ','); R_swaps[a] = {std::atof(b.c_str()), std::atof(c.c_str())}; } }
   R_day = start; R_now = R_dates[R_day] + 300;
   if (OnInit() != INIT_SUCCEEDED) { std::cerr << "init failed" << std::endl; return 1; }
   std::cout << "date,equity,orders,stop_forever,stop_today";
@@ -195,6 +203,19 @@ def load_data() -> pd.DataFrame:
     return closes
 
 
+# swap di prova (punti, long/short) per verificare il carry: segni e intensita' diversi
+SWAPS = {"BTCUSDT": (-400.0, 100.0), "ETHUSDT": (20.0, -60.0), "BNBUSDT": (-5.0, -5.0), "LTCUSDT": (2.0, -4.0),
+         "PAXGUSDT": (-30.0, 5.0), "SOLUSDT": (0.0, 0.0), "LINKUSDT": (-1.0, 0.5)}
+
+
+def carry_row(closes: pd.DataFrame, d: int) -> np.ndarray:
+    """Carry annuo come lo calcola l'EA in modalita' punti (POINT 0.01, tick value/size 1)."""
+    price = closes.iloc[d - 1].to_numpy(dtype=float)
+    lng = np.array([SWAPS[s][0] for s in closes.columns])
+    sht = np.array([SWAPS[s][1] for s in closes.columns])
+    return (0.01 * lng * 365 / price - 0.01 * sht * 365 / price) / 2
+
+
 def run(exe: Path, closes: pd.DataFrame, workdir: Path, hedging: bool, start: int) -> pd.DataFrame:
     csv = workdir / "prices.csv"
     out = closes.copy()
@@ -202,7 +223,10 @@ def run(exe: Path, closes: pd.DataFrame, workdir: Path, hedging: bool, start: in
     secs = (closes.index - pd.Timestamp("1970-01-01", tz="UTC")) // pd.Timedelta(seconds=1)
     out.insert(0, "t", np.asarray(secs, dtype=np.int64))
     out.to_csv(csv, index=False, header=["t", *closes.columns])
-    res = subprocess.run([str(exe), str(csv), "1" if hedging else "0", str(start)], capture_output=True, text=True)
+    swaps = workdir / "swaps.csv"
+    swaps.write_text("\n".join(f"{k},{v[0]},{v[1]}" for k, v in SWAPS.items()) + "\n")
+    res = subprocess.run([str(exe), str(csv), "1" if hedging else "0", str(start), str(swaps)],
+                         capture_output=True, text=True)
     if res.returncode != 0:
         raise SystemExit(res.stderr)
     from io import StringIO
@@ -221,27 +245,32 @@ def main() -> int:
         "InpTargetVolPct": "8.0",
         "InpAnnualization": "252.0",
         "InpRebalanceHour": "16",
+        "InpCarryWeight": "0.0",
     }
     ok = True
     with tempfile.TemporaryDirectory() as td:
         wd = Path(td)
-        exe = build(base, wd)
-        p = Params(allow_short=True, target_vol=0.08, annualization=252)
         logr = np.log(closes / closes.shift(1)).to_numpy()
         from research.trend_portfolio import signals
-        sig = signals(closes, p).to_numpy()
-        for hedging in (True, False):
-            res = run(exe, closes, wd, hedging, start)
-            errs = []
-            for i in range(0, len(res), 37):
-                d = start + i
-                w_py = target_weights_row(sig[d - 1], logr[d - p.vol_days: d], p)
-                w_ea = res.iloc[i][[f"w_{s}" for s in SYMBOLS]].to_numpy(dtype=float)
-                errs.append(np.abs(w_ea - w_py).max())
-            err = float(np.max(errs))
-            mode = "hedging" if hedging else "netting"
-            print(f"[{mode}] differenza massima pesi EA vs Python su {len(errs)} giorni: {err:.4f}")
-            ok &= err < 0.02
+        for carry_w in (0.0, 0.3):
+            exe = build(dict(base, InpCarryWeight=str(carry_w)), wd)
+            p = Params(allow_short=True, target_vol=0.08, annualization=252, carry_weight=carry_w, carry_scale=3.0)
+            sig = signals(closes, p).to_numpy()
+            for hedging in (True, False):
+                res = run(exe, closes, wd, hedging, start)
+                errs = []
+                for i in range(0, len(res), 37):
+                    d = start + i
+                    carry = carry_row(closes, d) if carry_w > 0 else None
+                    w_py = target_weights_row(sig[d - 1], logr[d - p.vol_days: d], p, carry=carry)
+                    w_ea = res.iloc[i][[f"w_{s}" for s in SYMBOLS]].to_numpy(dtype=float)
+                    errs.append(np.abs(w_ea - w_py).max())
+                err = float(np.max(errs))
+                mode = "hedging" if hedging else "netting"
+                print(f"[carry {carry_w:.1f}, {mode}] differenza massima pesi EA vs Python su {len(errs)} giorni: "
+                      f"{err:.4f}")
+                ok &= err < 0.02
+        exe = build(base, wd)
         cols = [f"w_{s}" for s in SYMBOLS]
         # 1) perdita massima: limite totale 1% con volatilita' alta -> deve fermarsi per sempre
         g1 = dict(base, InpUseGuard="true", InpDailyLossPct="5.0", InpMaxLossPct="1.0",

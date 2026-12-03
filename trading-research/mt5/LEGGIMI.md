@@ -7,11 +7,42 @@
   volta al giorno**.
 - È la versione MT5 dell'unica strategia che nei nostri test ha mostrato un vantaggio
   statisticamente solido: il trend following diversificato.
+- Dalla versione 1.10 aggiunge al trend il **carry** letto dagli swap del broker (vedi sotto).
 - Contiene la **protezione per le prop**:
   - chiude tutto prima del limite di perdita giornaliera e di quello totale (statico o
     trailing);
   - se lo imposti, si ferma al target della challenge.
 - Non usa martingala, griglie, medie di carico né hedging.
+
+## Il carry (dalla versione 1.10)
+
+Oltre al trend, l'EA può usare il **carry**: quanto si incassa o si paga ogni notte per tenere
+una posizione. Lo legge dagli **swap** del broker, che riflettono la differenza dei tassi
+d'interesse sulle valute e i dividendi o il roll su indici e materie prime.
+
+- Il carry annuo di ogni strumento si calcola come (swap long − swap short) / 2. Il ricarico
+  del broker, che è uguale sui due lati, si annulla.
+- Il segnale carry è il carry diviso per la volatilità, moltiplicato per `InpCarryScale` (3)
+  e limitato tra −1 e +1.
+- Il segnale finale è 70% trend + 30% carry (`InpCarryWeight` = 0.3; con 0 resta solo il
+  trend).
+- All'avvio l'EA scrive nella scheda Esperti il carry stimato di ogni strumento, ad esempio
+  "Carry stimato USDJPY: +2,10% annuo". **Mandami quelle righe**: così verifico che il
+  calcolo sugli swap del tuo broker sia corretto.
+
+**Limite importante:** MT5 conosce solo gli swap di **oggi**, non quelli storici. Per questo
+nel tester il carry è **spento** (`InpCarryInTester` = false): un backtest con gli swap di
+oggi applicati al 2015 sarebbe falso. Il carry si valuta quindi solo in demo e dal vivo.
+
+**Cosa dicono i dati:**
+
+- Nella letteratura (Koijen, Moskowitz, Pedersen e Vrugt, "Carry", 2018) il carry rende su
+  valute, materie prime e indici, ed è poco correlato al trend: unirli rende il risultato
+  più regolare.
+- Nel nostro test sulle cripto (con il funding come carry) **non ha migliorato** il
+  risultato: Sharpe 0,99 contro 1,06 del solo trend. Sulle cripto però carry e trend vanno
+  quasi sempre nella stessa direzione.
+- Se preferisci usare solo ciò che abbiamo testato, metti `InpCarryWeight` = 0.
 
 ## Cosa aspettarsi (onestamente)
 

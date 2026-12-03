@@ -39,6 +39,8 @@ class Params:
     max_weight: float = 0.5           # |peso| massimo per strumento
     rebalance_threshold: float = 0.25  # ribilancia se |obiettivo - attuale| > 25% dell'obiettivo
     annualization: int = 252
+    carry_weight: float = 0.0          # peso del carry nel segnale (EA: InpCarryWeight)
+    carry_scale: float = 3.0           # segnale carry = carry annuo / volatilita' x scala, limitato a +-1
 
 
 def signals(closes: pd.DataFrame, p: Params) -> pd.DataFrame:
@@ -51,8 +53,12 @@ def signals(closes: pd.DataFrame, p: Params) -> pd.DataFrame:
     return out.where(closes.shift(max(p.lookbacks)).notna())
 
 
-def target_weights_row(sig: np.ndarray, rets_window: np.ndarray, p: Params) -> np.ndarray:
-    """Pesi obiettivo per un giorno. rets_window: (vol_days x N) rendimenti log giornalieri."""
+def target_weights_row(sig: np.ndarray, rets_window: np.ndarray, p: Params,
+                       carry: np.ndarray | None = None) -> np.ndarray:
+    """Pesi obiettivo per un giorno. rets_window: (vol_days x N) rendimenti log giornalieri.
+
+    carry: carry annuo stimato per strumento (frazione del nozionale, a favore dei long).
+    """
     n = sig.size
     w = np.zeros(n)
     ok = ~np.isnan(sig) & (np.isfinite(rets_window).sum(axis=0) >= p.vol_days * 0.8)
@@ -61,7 +67,13 @@ def target_weights_row(sig: np.ndarray, rets_window: np.ndarray, p: Params) -> n
     r = np.where(np.isfinite(rets_window[:, ok]), rets_window[:, ok], 0.0)
     vol = r.std(axis=0, ddof=1) * math.sqrt(p.annualization)
     vol = np.where(vol > 1e-9, vol, np.nan)
-    raw = np.nan_to_num(sig[ok] / vol)
+    s = sig[ok]
+    if carry is not None and p.carry_weight > 0:
+        cs = np.clip(np.nan_to_num(np.asarray(carry, dtype=float)[ok]) / vol * p.carry_scale, -1.0, 1.0)
+        s = (1.0 - p.carry_weight) * s + p.carry_weight * cs
+        if not p.allow_short:
+            s = np.maximum(s, 0.0)
+    raw = np.nan_to_num(s / vol)
     if not np.any(raw):
         return w
     cov = np.cov(r, rowvar=False, ddof=1) * p.annualization
@@ -76,10 +88,13 @@ def target_weights_row(sig: np.ndarray, rets_window: np.ndarray, p: Params) -> n
     return w
 
 
-def backtest(closes: pd.DataFrame, p: Params, cost: float = 0.0005) -> tuple[pd.Series, pd.DataFrame]:
+def backtest(closes: pd.DataFrame, p: Params, cost: float = 0.0005, carry: pd.DataFrame | None = None,
+             income: pd.DataFrame | None = None) -> tuple[pd.Series, pd.DataFrame]:
     """Rendimenti giornalieri del portafoglio con un giorno di ritardo e soglia di ribilanciamento.
 
     cost: costo per unita' di nozionale scambiato (0,05% ~ spread+commissioni CFD su indici/oro).
+    carry: carry annuo stimato per strumento e giorno (noto a fine giornata), per il segnale.
+    income: incasso/costo giornaliero per unita' di peso long (swap, funding), sommato al P&L.
     """
     logr = np.log(closes / closes.shift(1))
     sig = signals(closes, p)
@@ -91,11 +106,16 @@ def backtest(closes: pd.DataFrame, p: Params, cost: float = 0.0005) -> tuple[pd.
     port = np.zeros(t_n)
     weights = np.zeros((t_n, n))
     start = max(p.lookbacks) + p.vol_days + 2
+    cr = carry.reindex(closes.index).to_numpy() if carry is not None else None
+    inc = income.reindex(closes.index).fillna(0.0).to_numpy() if income is not None else None
     for t in range(start, t_n):
-        # rendimento di oggi con i pesi decisi ieri
+        # rendimento di oggi con i pesi decisi ieri (piu' swap/funding incassati o pagati)
         port[t] = float(held @ simple[t])
+        if inc is not None:
+            port[t] += float(held @ inc[t])
         # decisione a fine giornata (eseguita il giorno dopo)
-        tgt = target_weights_row(sg[t], lr[t - p.vol_days + 1: t + 1], p)
+        tgt = target_weights_row(sg[t], lr[t - p.vol_days + 1: t + 1], p,
+                                 carry=cr[t] if cr is not None else None)
         change = np.abs(tgt - held) > p.rebalance_threshold * np.maximum(np.abs(tgt), 1e-12)
         change |= (tgt == 0) & (held != 0)
         new = np.where(change, tgt, held)
@@ -123,6 +143,52 @@ def metrics(r: pd.Series, n_trials: int = 1, periods: int = 365) -> dict:
         "PSR": probabilistic_sharpe(sr_d, r.size, sk, ku),
         "DSR": deflated_sharpe(sr_d, r.size, n_trials, sk, ku)[0],
     }
+
+
+def carry_experiment() -> str:
+    """Trend con e senza carry sulle cripto, usando il funding dei perpetual come carry.
+
+    Per chi e' long un perpetual il carry e' -funding: il segnale usa la media degli ultimi 30
+    giorni (solo dati passati) e il P&L include il funding pagato o incassato ogni giorno.
+    """
+    from data.binance import load_funding, load_klines
+
+    coins = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "LTCUSDT", "ADAUSDT", "DOGEUSDT"]
+    closes = pd.DataFrame({s: load_klines("spot", s, "1d")["close"] for s in coins + ["PAXGUSDT"]}).sort_index()
+    closes.index = closes.index.normalize()
+    fund = pd.DataFrame({s: load_funding(s) for s in coins})
+    daily_f = fund.groupby(fund.index.floor("D")).sum().reindex(closes.index)
+    daily_f["PAXGUSDT"] = 0.0
+    daily_f = daily_f[closes.columns]
+    income = -daily_f.fillna(0.0)                           # long paga il funding positivo
+    carry = -(daily_f.rolling(30, min_periods=20).mean() * 365)
+    rows = []
+    for name, w in (("Solo trend", 0.0), ("Trend 70% + carry 30%", 0.3)):
+        p = Params(allow_short=True, target_vol=0.08, annualization=365, carry_weight=w)
+        r, _ = backtest(closes, p, cost=0.0006, carry=carry, income=income)
+        r = r[r.index >= pd.Timestamp("2020-06-01", tz="UTC")]
+        rows.append((name, metrics(r, n_trials=2), (1 + r).resample("YE").prod() - 1))
+
+    def pct(x):
+        return f"{100 * x:.1f}%"
+
+    md = ["# Trend con e senza carry (cripto, funding dei perpetual come carry)", "",
+          "8 cripto con perpetual + PAXG (carry zero), giugno 2020 -> ottobre 2026, long/short, volatilita' "
+          "obiettivo 8%, costi 0,06% per nozionale scambiato. Il P&L include il funding pagato/incassato. "
+          "Nell'EA il carry viene invece dagli swap del broker.", "",
+          "| Variante | CAGR | Vol | Sharpe | Max DD | Anno peggiore | Mesi positivi | DSR (2 prove) |",
+          "|---|---:|---:|---:|---:|---:|---:|---:|"]
+    for name, m, _ in rows:
+        md.append(f"| {name} | {pct(m['CAGR'])} | {pct(m['Vol'])} | {m['Sharpe']:.2f} | {pct(m['MaxDD'])} | "
+                  f"{pct(m['Anno peggiore'])} | {pct(m['Mesi positivi'])} | {pct(m['DSR'])} |")
+    yearly = pd.DataFrame({name: y for name, _, y in rows})
+    yearly.index = yearly.index.year
+    md += ["", "| Anno | " + " | ".join(yearly.columns) + " |", "|---|" + "---:|" * len(yearly.columns)]
+    for y, row in yearly.iterrows():
+        md.append(f"| {y} | " + " | ".join(pct(v) for v in row.values) + " |")
+    text = "\n".join(md)
+    (RESULTS / "trend_carry.md").write_text(text, encoding="utf-8")
+    return text
 
 
 def main() -> None:
@@ -178,6 +244,7 @@ def main() -> None:
                   f"{r['Leva lorda media']:.2f} | {pct(r['DSR'])} |")
     (RESULTS / "trend_portfolio_ea_logic.md").write_text("\n".join(md), encoding="utf-8")
     print("\n".join(md))
+    print(carry_experiment())
 
 
 if __name__ == "__main__":

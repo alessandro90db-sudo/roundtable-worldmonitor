@@ -28,3 +28,11 @@ def test_ea_logic_matches_python_and_guard_works():
                          capture_output=True, text=True, cwd=ROOT, timeout=900)
     assert res.returncode == 0, res.stdout + res.stderr
     assert "ESITO: OK" in res.stdout
+
+
+def test_ftmo_variant_is_generated_from_main_ea():
+    sys.path.insert(0, str(ROOT))
+    from mt5.tools.make_ftmo_variant import DST, make
+    before = DST.read_text(encoding="utf-8")
+    make()
+    assert DST.read_text(encoding="utf-8") == before, "rigenera con mt5/tools/make_ftmo_variant.py"

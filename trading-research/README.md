@@ -56,7 +56,17 @@ backtest ed esperimenti su dati reali (oro e cripto, archivio pubblico di Binanc
      −2,8 fuori campione).
    - **H3, momentum intraday:** nessun effetto.
 
+10. **Carry: utile in teoria, non dimostrato sui nostri dati.** L'EA (v1.10) può aggiungere al
+    trend un segnale di carry letto dagli swap del broker. Nel test sulle cripto, con il
+    funding dei perpetual come carry, la combinazione 70/30 ha reso **meno** del solo trend
+    (Sharpe 0,99 contro 1,06). Sulle cripto però carry e trend sono molto legati; la
+    letteratura lo trova utile su valute, materie prime e indici. Il funding carry puro
+    (long spot + short perpetual) rendeva il 13–27% l'anno nel 2020–2021, ma solo l'1–2%
+    nel 2025–2026.
+
 Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
+[`results/trend_carry.md`](results/trend_carry.md),
+[`results/funding_carry.md`](results/funding_carry.md),
 [`results/prop_portfolio.md`](results/prop_portfolio.md),
 [`results/gold_intraday.md`](results/gold_intraday.md),
 [`results/trend_portfolio_ea_logic.md`](results/trend_portfolio_ea_logic.md),
@@ -95,7 +105,9 @@ python -m research.trend_following                 # trend         -> results/tr
 python -m research.trend_portfolio                 # logica EA     -> results/trend_portfolio_ea_logic.md
 python -m research.gold_intraday                   # oro intraday  -> results/gold_intraday.md
 python -m propsim.portfolio                        # prop + trend  -> results/prop_portfolio.md
-python mt5/tools/ea_logic_test.py                  # EA vs Python e protezioni
+python mt5/tools/ea_logic_test.py                  # EA vs Python (con e senza carry) e protezioni
+python mt5/tools/make_ftmo_variant.py              # rigenera la versione FTMO dall'EA principale
+python -m research.funding_carry                   # funding carry cripto -> results/funding_carry.md
 
 # verdetto su un TUO backtest (CSV con colonna profitto + data di chiusura)
 python -m validation.analyze --csv i_miei_trade.csv --trials 200 --cost-per-trade 0.3
