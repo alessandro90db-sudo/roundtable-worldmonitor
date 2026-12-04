@@ -1,7 +1,7 @@
 """Controlli del simulatore di research/recovery.py su percorsi di prezzo scritti a mano."""
 import numpy as np
 
-from research.recovery import BASE, GRID, ZONE, _float, _margin, engine
+from research.recovery import BASE, GRID, RET, ZONE, _float, _margin, engine
 
 COST = 0.2
 
@@ -56,3 +56,23 @@ def test_lock_freezes_the_loss_and_margin_uses_larger_side():
     assert np.allclose(vals, -10.0 - 2 * COST)              # stessa perdita a qualunque prezzo
     S[0] = 3.0
     assert _margin(100.0, 100.0, S) == 3.0
+
+
+def test_retracement_exit_closes_loser_on_the_bounce():
+    # buy a 100, va contro di 5 (attivata), minimo 94: chiude quando recupera il 50% della perdita, a 97
+    hs = [True, False, False, False]
+    *_, S, I, _ = _run([100, 95, 94, 97], RET, [1.2, 1, 5.0, 0.5, 0.0], hstart=hs)
+    assert I[0] == 0 and S[6] == 0 and S[7] == 1
+    assert abs(S[4] - (-3.0 - COST)) < 1e-9
+    # sell a 100, massimo 106: chiude a 103
+    *_, S, I, _ = _run([100, 105, 106, 103], RET, [1.2, 2, 5.0, 0.5, 0.0], hstart=hs)
+    assert I[0] == 0 and abs(S[4] - (-3.0 - COST)) < 1e-9
+
+
+def test_retracement_zero_is_a_stop_and_one_is_break_even():
+    hs = [True, False, False, False, False]
+    path = [100, 95, 94, 97, 100]
+    *_, S, I, _ = _run(path, RET, [1.2, 1, 5.0, 0.0, 0.0], hstart=hs)
+    assert I[0] == 0 and abs(S[4] - (-5.0 - COST)) < 1e-9     # stop a 95
+    *_, S, I, _ = _run(path, RET, [1.2, 1, 5.0, 1.0, 0.0], hstart=hs)
+    assert I[0] == 0 and abs(S[4] - (-COST)) < 1e-9           # torna a 100: chiude in pari, paga i costi

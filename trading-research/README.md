@@ -111,6 +111,13 @@ backtest ed esperimenti su dati reali (oro e cripto, archivio pubblico di Binanc
       dopo) il conto si azzera in 3, 4 e 3 anni su 5. Prima di azzerarsi i conti crescono:
       nel 2026 la media passa da 5.390 a 66.381 $ in quattro settimane e si azzera in due
       giorni ([grafico](results/recovery_2026.png)).
+    - **Chiudere le perdite sul rimbalzo** (dopo A pip contro, chiudere quando il prezzo
+      recupera una parte della perdita massima) fa perdere molto meno: con soglia 100 pip e
+      recupero del 50%, −4.774 $ invece di −105.503 $, con 4.822 $ di capitale invece di
+      354.607 $. Ma con direzione casuale e target 12 pip tutte le 30 combinazioni di soglia e
+      recupero perdono: funziona come uno stop e si perde circa quanto si paga di costi
+      (7.500 $). Aspettare il ritorno al prezzo di entrata non serve: restano aperte le
+      operazioni che non tornano ([grafico](results/recovery_ritracciamento.png)).
 
 Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 [`results/trend_carry.md`](results/trend_carry.md),
@@ -137,14 +144,14 @@ Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 | `mt5/` | **EA per MetaTrader 5** `TrendPortfolio_PropGuard.mq5`: portafoglio trend following multi-strumento con volatilità obiettivo e protezione delle regole prop. Guida in italiano in [`mt5/LEGGIMI.md`](mt5/LEGGIMI.md). In `mt5/tools/` ci sono il controllo di sintassi con g++ e un mini-simulatore che esegue la logica dell'EA e la confronta con Python. |
 | `data/` | Downloader dell'archivio pubblico Binance (`data.binance.vision`): candele, funding e tick (scambi aggregati). I dati scaricati non vengono versionati. |
 | `results/` | Tabelle e grafici generati. |
-| `tests/` | 33 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); l'EA ha la stessa logica della versione Python e le protezioni funzionano. |
+| `tests/` | 35 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); l'EA ha la stessa logica della versione Python e le protezioni funzionano. |
 
 ## Uso
 
 ```bash
 cd trading-research
 pip install -r requirements.txt
-python -m pytest                                   # 33 test
+python -m pytest                                   # 35 test
 
 # dati (oro: PAXG e XAUUSDT perpetual; cripto giornaliere)
 python -m data.binance --market um   --symbol XAUUSDT  --interval 1m --start 2025-12 --end 2026-11

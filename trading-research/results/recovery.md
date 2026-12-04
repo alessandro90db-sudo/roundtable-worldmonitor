@@ -8,6 +8,7 @@ Con target fisso e nessuno stop ogni operazione chiusa e' in profitto, ma quelle
 2. **Chiusura di gruppo**: un'operazione ogni ora con target fisso; quando il guadagno delle chiuse piu' il valore delle aperte arriva a +G $, si chiude tutto. Le vincite pagano quelle rimaste aperte.
 3. **Media (griglia)**: se il prezzo va contro di D pip si apre un'altra operazione nella stessa direzione (lotto uguale o moltiplicato); tutto il gruppo chiude a +T pip dal prezzo medio.
 4. **Copertura a lotti crescenti** (zone recovery): se il prezzo va contro di Z pip si apre un'operazione opposta con il lotto che serve perche' il gruppo, all'uscita (T pip oltre la zona), chiuda in profitto; se il prezzo torna indietro si ricopre dall'altro lato con un lotto ancora piu' grande, e cosi' via.
+5. **Chiusura sul ritracciamento**: se un'operazione va contro di A pip, la si chiude sul primo rimbalzo che recupera una parte della perdita massima (sezione dedicata piu' sotto).
 
 ## Il punto di partenza: target fisso di 12 pip, nessun contrappeso
 
@@ -124,6 +125,68 @@ I risultati non contano lo swap. Le posizioni restano aperte per giorni o settim
 | Media (griglia) | 10.553 | -3.166 $ | +18.728 $ |
 | Copertura a lotti crescenti | 10.782 | -3.235 $ | +21.150 $ |
 
+## Chiudere le perdite sul ritracciamento
+
+Invece di aspettare che un'operazione in perdita torni al target, si aspetta che vada contro di A pip e poi la si chiude sul primo rimbalzo che recupera una parte R della perdita massima. Esempio con A = 200 pip e R = 50%: buy a 4.400, il prezzo scende a 4.380 e poi fino a 4.360 (-40 $); si chiude quando risale a 4.380, perdendo 20 $ invece di 40. R = 0 e' un normale stop a A pip; R = 100% chiude quando il prezzo torna a quello di entrata (si pagano solo i costi).
+
+Il sistema di partenza (un'operazione ogni ora, direzione casuale, target 12 pip, 0,01 lotti), con A = 100 pip (10 $) e diversi R, tutto il periodo di fila:
+
+| Uscita dalle perdite | Chiuse in profitto | Chiuse in perdita | Perdita media | Mai chiuse | Risultato | Capitale necessario |
+|---|---:|---:|---:|---:|---:|---:|
+| nessuna (com'e' ora) | 37.380 | 0 | - | 126 | **-105.503 $** | 354.607 $ |
+| chiude quando torna al prezzo di entrata | 34.504 | 2.898 | -0,2 $ | 104 | **-78.598 $** | 281.490 $ |
+| chiude quando recupera il 75% della perdita | 33.612 | 3.864 | -9,3 $ | 30 | **-40.070 $** | 100.931 $ |
+| chiude quando recupera il 50% della perdita | 33.516 | 3.990 | -9,8 $ | 0 | **-4.774 $** | 4.822 $ |
+| chiude quando recupera il 25% della perdita | 33.492 | 4.014 | -10,4 $ | 0 | **-7.731 $** | 7.757 $ |
+| stop a 100 pip | 33.485 | 4.021 | -10,3 $ | 0 | **-7.422 $** | 7.447 $ |
+
+Chiudere sul rimbalzo toglie le operazioni mai chiuse e taglia perdita e capitale necessario, ma solo se non si aspetta troppo: aspettando un rimbalzo grande, o il ritorno al prezzo di entrata, restano aperte proprio le operazioni che non tornano mai. E la perdita media e' quasi quella dello stop (-9,8 $ contro -10,3 $): prima di rimbalzare del 50% il prezzo e' sceso in media di circa 19 $.
+
+Tutte le combinazioni di soglia e recupero per lo stesso sistema (risultato in $ su tutto il periodo; tra parentesi il capitale necessario):
+
+| Soglia | stop | recupera il 25% | recupera il 50% | recupera il 75% | prezzo di entrata |
+|---|---:|---:|---:|---:|---:|
+| 20 pip | -8.678 (8.698) | -20.430 (20.449) | -12.780 (12.804) | -27.133 (53.359) | -49.298 (186.511) |
+| 50 pip | -10.969 (10.996) | -15.101 (15.126) | -7.873 (7.903) | -30.390 (72.609) | -65.948 (244.388) |
+| 100 pip | -7.422 (7.447) | -7.731 (7.757) | -4.774 (4.822) | -40.070 (100.931) | -78.598 (281.490) |
+| 200 pip | -5.050 (5.107) | -4.182 (4.242) | -7.339 (7.675) | -55.870 (143.161) | -98.222 (333.310) |
+| 500 pip | -8.524 (8.572) | -7.688 (7.760) | -14.265 (17.486) | -69.498 (185.517) | -101.061 (342.329) |
+| 1000 pip | -15.162 (15.337) | -16.008 (16.184) | -24.028 (32.090) | -79.004 (215.646) | -102.465 (345.794) |
+
+Tutte in perdita. Prima dei costi, con soglia fino a 200 pip e recupero fino al 50%, il risultato va da -12.929 a +3.319 $, mentre i costi pagati sono circa 7.500 $ (37.506 operazioni per 0,20 $): nemmeno la migliore li copre. Anno per anno, con soglia 100 pip:
+
+| Uscita dalle perdite | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | Totale |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| stop a 100 pip | -554 | +1.362 | -1.866 | -1.540 | -206 | -2.920 | -1.968 | **-7.422** |
+| chiude quando recupera il 50% della perdita | +156 | +2.248 | -1.176 | -812 | +1.017 | -4.741 | -2.409 | **-4.774** |
+
+Il rimbalzo fa un po' meglio dello stop negli anni in cui l'oro oscilla (e prima del 2024 i dati PAXG, meno precisi, esagerano i rimbalzi) e peggio nel 2025-2026, anni di tendenze forti: quando il prezzo corre, le operazioni contro rimbalzano poco e chiudono piu' lontano.
+
+Guardando il passato su tutte le 360 combinazioni (target 12, 30, 100 pip; quattro direzioni; soglia 20, 50, 100, 200, 500, 1000 pip; recupero 0, 25, 50, 75, 100%): nessuna e' in guadagno ogni anno; in guadagno su tutto il periodo 79: casuale 10 su 90, solo buy 60 su 90, solo sell 0 su 90, buy e sell 9 su 90. Con direzione casuale, negli ultimi due anni (2025 e 2026) perdono 90 combinazioni su 90. La migliore: ogni ora, solo buy, target 100 pip, se va contro di 200 pip chiude quando recupera il 25% della perdita massima, +46.999 $ con 6.843 $ di capitale nell'anno peggiore. Stessi valori, cambia solo la direzione:
+
+| Direzione | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | Totale | Capitale anno peggiore |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| casuale | +3.939 | +7.787 | +738 | +654 | +1.768 | -5.351 | -2.559 | **+6.976** | 5.964 |
+| solo buy | +5.637 | +14.327 | +1.172 | +5.135 | +16.577 | +10.786 | -6.634 | **+46.999** | 6.843 |
+| solo sell | +1.399 | +2.140 | +715 | -7.023 | -11.089 | -17.862 | +1.383 | **-30.337** | 18.325 |
+| buy e sell | +7.035 | +16.467 | +1.887 | -1.888 | +5.488 | -7.076 | -5.251 | **+16.661** | 7.910 |
+
+Valori scelti prima (migliori dei due anni precedenti), conto vero come sopra:
+
+| Anno | Valori scelti (migliori nei due anni prima) | Deposito | Valore massimo | Valore finale | Esito |
+|---|---|---:|---:|---:|---|
+| 2022 | ogni ora, buy e sell, target 30 pip, se va contro di 200 pip chiude quando torna al prezzo di entrata | 1.367 | 4.649 (10/02) | 5 | **azzerato il 24/02** |
+| 2023 | ogni ora, buy e sell, target 100 pip, se va contro di 200 pip chiude quando recupera il 25% della perdita massima | 1.575 | 1.741 (29/01) | 33 | **azzerato il 03/03** |
+| 2024 | ogni ora, buy e sell, target 30 pip, se va contro di 50 pip chiude quando torna al prezzo di entrata | 5.345 | 12.520 (07/08) | 12 | **azzerato il 26/09** |
+| 2025 | ogni ora, solo buy, target 100 pip, se va contro di 200 pip chiude quando recupera il 25% della perdita massima | 5.533 | 16.537 (26/12) | 16.319 | +195% |
+| 2026 | ogni ora, solo buy, target 100 pip, se va contro di 50 pip chiude quando torna al prezzo di entrata | 1.000 | 2.763 (29/01) | 0 | **azzerato il 02/02** |
+
+Conti azzerati: 4 su 5. Versati in tutto 14.820 $ (un conto nuovo ogni anno), rimasti 16.370 $: +1.550 $.
+
+Il test sceglie spesso proprio le varianti che aspettano il ritorno al prezzo di entrata (3 anni su 5): nei due anni prima sembravano le migliori, perche' quasi tutte le operazioni tornavano; poi arriva il movimento che non torna.
+
+![ritracciamento](recovery_ritracciamento.png)
+
 ## Conclusione
 
 - Le operazioni mai chiuse si possono far sparire solo pagandole con qualcos'altro: con le vincite (chiusura di gruppo), con altre operazioni nella stessa direzione (media) o con lotti sempre piu' grandi (copertura). Il blocco con lo stesso lotto non le paga: congela la perdita.
@@ -131,6 +194,7 @@ I risultati non contano lo swap. Le posizioni restano aperte per giorni o settim
 - I valori che hanno funzionato si conoscono solo dopo. Per la chiusura di gruppo e la media sono "solo buy", in anni in cui l'oro e' piu' che raddoppiato: con la direzione opposta perdono o chiedono molto piu' capitale. La copertura guadagna quando il prezzo corre, e il grosso del suo guadagno arriva dal 2025-2026.
 - Scegliendo i valori prima, come deve fare chi usa un EA, il conto si e' azzerato in 3 anni su 5 (chiusura di gruppo), 4 anni su 5 (media (griglia)), 3 anni su 5 (copertura a lotti crescenti). In dollari, con un conto nuovo ogni anno: chiusura di gruppo +5.202 $, media (griglia) -1.013 $, copertura a lotti crescenti -4.862 $. Dove il totale e' positivo lo e' perche' uno o due anni ottimi hanno pagato i conti azzerati: e' una scommessa sull'anno, non un metodo stabile.
 - Prima di azzerarsi i conti crescono: nel 2026 un conto e' passato da 5.390 a 66.381 $ (28/01) e si e' azzerato il 30/01. Per questo questi EA convincono nei primi mesi: il conto sale quasi ogni giorno, finche' arriva il movimento che non torna indietro.
+- Chiudere le perdite sul ritracciamento fa perdere molto meno che tenerle aperte: con direzione casuale e target 12 pip, da -105.503 a -4.774 $ (recupero del 50% dopo 100 pip), con 4.822 $ di capitale invece di 354.607. Ma tutte le 30 combinazioni di quel sistema perdono: funziona come uno stop, e si perde circa quanto si paga di costi.
 - Il guadagno di questi metodi non viene dai valori ma da cosa fa il mercato (sale, scende con rimbalzi, corre). Per guadagnare in modo stabile serve un ingresso che indovini la direzione piu' spesso di una moneta, abbastanza da coprire i costi; nessuna regola di uscita o di copertura lo crea.
 
 ## Dettagli
@@ -138,6 +202,6 @@ I risultati non contano lo swap. Le posizioni restano aperte per giorni o settim
 - Dati: candele da 1 minuto. Fino al 14/12/2025 PAXG (token coperto da oro fisico, prezzi riscalati per raccordarsi), poi XAUUSDT perpetual di Binance. 2.250.330 candele negli orari del CFD; 6.695 ritoccate perche' contenevano picchi isolati di Binance (stampe fuori mercato) che sul CFD dell'oro non esistono. Prima del 2024 PAXG scambiava poco: i dati di quegli anni sono meno precisi.
 - Ogni candela diventa 4 prezzi (apertura, estremo piu' vicino, altro estremo, chiusura). Target, livelli della media e uscite eseguiti al loro prezzo; coperture (ordini stop) e chiusure d'ufficio al prezzo vero; chiusura di gruppo al prezzo esatto in cui il totale tocca +G; nei gap di riapertura al primo prezzo.
 - Broker: costo 0,20 $/oncia andata e ritorno, leva 1:100, margine delle posizioni coperte = lato piu' grande, chiusura d'ufficio sotto il 50% di equity/margine cominciando dalla posizione che perde di piu', lotto massimo 100 lotti per operazione. Nessuna protezione dal saldo negativo nel calcolo.
-- Valori provati. Chiusura di gruppo: target 12, 30, 100 pip; direzione casuale, solo buy, solo sell, buy e sell; chiusura del gruppo a 0, 5, 50 $ o mai; aperte senza limite o al massimo 10. Media: solo buy, solo sell, buy e sell; distanza 20, 50, 100, 200, 500, 1000 pip; lotto uguale, x1,5, x2; massimo 3, 5, 10, 20, 50 operazioni; chiusura a +12, +50, +200 pip dal prezzo medio. Copertura: zona 20, 50, 100, 200, 500, 1000 pip; uscita 20, 50, 100, 200, 500 pip oltre la zona; massimo 3, 5, 8, 12, 30 coperture.
+- Valori provati. Chiusura di gruppo: target 12, 30, 100 pip; direzione casuale, solo buy, solo sell, buy e sell; chiusura del gruppo a 0, 5, 50 $ o mai; aperte senza limite o al massimo 10. Media: solo buy, solo sell, buy e sell; distanza 20, 50, 100, 200, 500, 1000 pip; lotto uguale, x1,5, x2; massimo 3, 5, 10, 20, 50 operazioni; chiusura a +12, +50, +200 pip dal prezzo medio. Copertura: zona 20, 50, 100, 200, 500, 1000 pip; uscita 20, 50, 100, 200, 500 pip oltre la zona; massimo 3, 5, 8, 12, 30 coperture. Ritracciamento: target 12, 30, 100 pip; direzione casuale, solo buy, solo sell, buy e sell; soglia 20, 50, 100, 200, 500, 1000 pip; recupero 0 (stop), 25, 50, 75, 100% (prezzo di entrata). Le uscite sul rimbalzo sono eseguite al prezzo di soglia, nei gap al primo prezzo.
 
     python -m research.recovery

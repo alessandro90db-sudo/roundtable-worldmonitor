@@ -67,8 +67,9 @@ SAFETY = 1.5                   # nel walk-forward: capitale dei due anni prima +
 MIN_ACCOUNT = 1_000.0
 SPLICE = "2025-12-15"          # prima PAXG, poi XAUUSDT perpetual
 
-BASE, GRID, ZONE = 0, 1, 2
-FAMIGLIE = {BASE: "Chiusura di gruppo", GRID: "Media (griglia)", ZONE: "Copertura a lotti crescenti"}
+BASE, GRID, ZONE, RET = 0, 1, 2, 3
+FAMIGLIE = {BASE: "Chiusura di gruppo", GRID: "Media (griglia)", ZONE: "Copertura a lotti crescenti",
+            RET: "Chiusura sul ritracciamento"}
 DIREZIONI = {0: "casuale", 1: "solo buy", 2: "solo sell", 3: "buy e sell"}
 
 
@@ -154,6 +155,7 @@ def _close(k, price, cost, pdir, poz, pent, act, where, free, S, I):
         S[6] += 1
     else:
         S[7] += 1
+        S[15] += pnl
     return pnl
 
 
@@ -193,12 +195,15 @@ def engine(px, gap, hstart, roll, day, n_days, fam, prm, finite, bal0, cost, lev
     """Simula un conto su una serie di prezzi.
 
     prm: BASE [T, direzione, G, max aperte]; GRID [T, direzione, D, moltiplicatore, livelli];
-    ZONE [T, partenza, Z, -, passi]. Distanze in $ di prezzo. G < 0: nessuna chiusura di gruppo.
+    ZONE [T, partenza, Z, -, passi]; RET [T, direzione, A, R]. Distanze in $ di prezzo. G < 0: nessuna
+    chiusura di gruppo. RET: un'operazione che va contro di A si chiude quando il prezzo recupera la
+    frazione R della perdita massima (R = 0: stop a A; R = 1: chiude al prezzo di entrata).
 
     Restituisce (equity e saldo a fine giornata, minimo giornaliero di equity - 50% margine,
     minimo giornaliero di equity, S, I, info). S: 4 saldo, 6/7 chiusure in profitto/in perdita,
     8/9 chiusure del broker e loro risultato, 10 gruppi chiusi, 11 once aperte al massimo,
-    12 gruppi chiusi in profitto, 13 swap, 14 valore delle aperte alla fine. I: 0 aperte alla fine,
+    12 gruppi chiusi in profitto, 13 swap, 14 valore delle aperte alla fine, 15 somma delle chiusure in
+    perdita. I: 0 aperte alla fine,
     2 aperte insieme al massimo, 3 capacita' superata. info: 0 primo intervento del broker,
     1 conto finito, 2 indice del minimo, 3 minimo di equity - 50% margine, 4 minimo di equity.
     """
@@ -209,6 +214,8 @@ def engine(px, gap, hstart, roll, day, n_days, fam, prm, finite, bal0, cost, lev
     pent = np.zeros(cap)
     ptp = np.zeros(cap)
     pgrp = np.zeros(cap, np.int64)
+    pa = np.zeros(cap, np.int64)               # RET: 1 se l'operazione e' andata contro di A
+    pw = np.zeros(cap)                         # RET: prezzo peggiore da allora
     act = np.zeros(cap, np.int64)
     where = np.full(cap, -1, np.int64)
     free = np.arange(cap - 1, -1, -1).astype(np.int64)
@@ -227,7 +234,9 @@ def engine(px, gap, hstart, roll, day, n_days, fam, prm, finite, bal0, cost, lev
     T = prm[0]
     mode = int(prm[1])
     G = prm[2]
-    M = int(prm[3])
+    M = int(prm[3]) if fam == 0 else 0
+    RA = prm[2]
+    RR = prm[3]
     D = prm[2]
     mult = prm[3]
     N = int(prm[4])
@@ -324,6 +333,48 @@ def engine(px, gap, hstart, roll, day, n_days, fam, prm, finite, bal0, cost, lev
                     if S[4] > before:
                         S[12] += 1
                     bact[b] = False
+        elif fam == 3:
+            j = 0
+            while j < I[0]:
+                k = act[j]
+                e = pent[k]
+                if pdir[k] > 0:
+                    if P >= ptp[k]:
+                        _close(k, P if g else ptp[k], cost, pdir, poz, pent, act, where, free, S, I)
+                        continue
+                    if pa[k] == 0:
+                        if P <= e - RA:
+                            if RR <= 0.0:
+                                _close(k, P if g else e - RA, cost, pdir, poz, pent, act, where, free, S, I)
+                                continue
+                            pa[k] = 1
+                            pw[k] = P
+                    else:
+                        if P < pw[k]:
+                            pw[k] = P
+                        thr = pw[k] + RR * (e - pw[k])
+                        if P >= thr:
+                            _close(k, P if g else thr, cost, pdir, poz, pent, act, where, free, S, I)
+                            continue
+                else:
+                    if P <= ptp[k]:
+                        _close(k, P if g else ptp[k], cost, pdir, poz, pent, act, where, free, S, I)
+                        continue
+                    if pa[k] == 0:
+                        if P >= e + RA:
+                            if RR <= 0.0:
+                                _close(k, P if g else e + RA, cost, pdir, poz, pent, act, where, free, S, I)
+                                continue
+                            pa[k] = 1
+                            pw[k] = P
+                    else:
+                        if P > pw[k]:
+                            pw[k] = P
+                        thr = pw[k] - RR * (pw[k] - e)
+                        if P <= thr:
+                            _close(k, P if g else thr, cost, pdir, poz, pent, act, where, free, S, I)
+                            continue
+                j += 1
         else:
             if zact and (P >= upx or P <= dnx):
                 fill = P if g else (upx if P >= upx else dnx)
@@ -361,7 +412,7 @@ def engine(px, gap, hstart, roll, day, n_days, fam, prm, finite, bal0, cost, lev
                         TPb[b] = SG[b] / O[b] + (T if b == 0 else -T)
                     else:
                         bact[b] = False
-            else:
+            elif fam == 2:
                 if I[0] == 0:
                     zact = False
                     S[5] = 0.0
@@ -371,13 +422,19 @@ def engine(px, gap, hstart, roll, day, n_days, fam, prm, finite, bal0, cost, lev
 
         # ---------------------------------------------------------------- entrate
         if not dead:
-            if fam == 0:
+            if fam == 0 or fam == 3:
                 if hstart[i]:
                     if mode == 3:
                         if (M <= 0 or I[0] + 2 <= M) and _can_open(1.0, OZ0, P, cost, lev, S, finite) \
                                 and _can_open(-1.0, OZ0, P, cost, lev, S, finite):
-                            _open(1.0, OZ0, P, P + T, 0, pdir, poz, pent, ptp, pgrp, act, where, free, S, I)
-                            _open(-1.0, OZ0, P, P - T, 0, pdir, poz, pent, ptp, pgrp, act, where, free, S, I)
+                            k = _open(1.0, OZ0, P, P + T, 0, pdir, poz, pent, ptp, pgrp, act, where, free, S, I)
+                            if k >= 0:
+                                pa[k] = 0
+                                pw[k] = P
+                            k = _open(-1.0, OZ0, P, P - T, 0, pdir, poz, pent, ptp, pgrp, act, where, free, S, I)
+                            if k >= 0:
+                                pa[k] = 0
+                                pw[k] = P
                             minL = min(minL, P + T)
                             maxS = max(maxS, P - T)
                     elif M <= 0 or I[0] < M:
@@ -388,7 +445,10 @@ def engine(px, gap, hstart, roll, day, n_days, fam, prm, finite, bal0, cost, lev
                         else:
                             d = 1.0 if np.random.random() < 0.5 else -1.0
                         if _can_open(d, OZ0, P, cost, lev, S, finite):
-                            _open(d, OZ0, P, P + d * T, 0, pdir, poz, pent, ptp, pgrp, act, where, free, S, I)
+                            k = _open(d, OZ0, P, P + d * T, 0, pdir, poz, pent, ptp, pgrp, act, where, free, S, I)
+                            if k >= 0:
+                                pa[k] = 0
+                                pw[k] = P
                             if d > 0:
                                 minL = min(minL, P + T)
                             else:
@@ -573,7 +633,7 @@ def summary(out, bal0: float = 0.0) -> dict:
             "gruppi": int(S[10]), "gruppi_profitto": int(S[12]), "forzate": int(S[8]), "perdita_forzata": float(S[9]),
             "aperte_fine": int(I[0]), "valore_aperte": float(S[14]), "once_max": float(S[11]),
             "aperte_max": int(I[2]), "pieno": int(I[3]), "intervento": int(info[0]), "finito": int(info[1]),
-            "saldo": float(S[4]), "swap": float(S[13])}
+            "saldo": float(S[4]), "swap": float(S[13]), "perdite": float(S[15])}
 
 
 # ----------------------------------------------------------------------------- combinazioni
@@ -590,9 +650,26 @@ def configs() -> list[tuple[int, tuple]]:
     return out
 
 
+def configs_ret() -> list[tuple[int, tuple]]:
+    """Chiusura sul ritracciamento: target T, direzione, soglia A, frazione R recuperata."""
+    return [(RET, (T * PIP, mode, A * PIP, R, 0.0))
+            for T, mode, A, R in product((12, 30, 100), (0, 1, 2, 3), (20, 50, 100, 200, 500, 1000),
+                                         (0.0, 0.25, 0.5, 0.75, 1.0))]
+
+
+def uscita_ret(A: float, R: float) -> str:
+    if R <= 0:
+        return f"stop a {A / PIP:.0f} pip"
+    if R >= 1:
+        return f"se va contro di {A / PIP:.0f} pip chiude quando torna al prezzo di entrata"
+    return f"se va contro di {A / PIP:.0f} pip chiude quando recupera il {R * 100:.0f}% della perdita massima"
+
+
 def describe(fam: int, prm) -> str:
     T, mode, x, y, N = prm
     tp = f"{T / PIP:.0f}"
+    if fam == RET:
+        return f"ogni ora, {DIREZIONI[int(mode)]}, target {tp} pip, {uscita_ret(x, y)}"
     if fam == BASE:
         g = "senza chiusura di gruppo" if x < 0 else f"chiude tutto a +{x:.0f} $"
         mx = "senza limite di aperte" if y <= 0 else f"massimo {y:.0f} aperte"
@@ -617,11 +694,11 @@ def _work(task):
     return fam, prm, rows
 
 
-def search(g: dict, workers: int = 4) -> pd.DataFrame:
+def search(g: dict, workers: int = 4, tasks: list | None = None) -> pd.DataFrame:
     _G.clear()
     _G.update(g)
     _G["slices"] = year_slices(g)
-    tasks = configs()
+    tasks = configs() if tasks is None else tasks
     t0 = time.time()
     ctx = mp.get_context("fork")
     recs = []
@@ -775,6 +852,181 @@ def wf_rows(wf: dict, year: int) -> list[dict]:
     return [next(x for x in rows if x["anno"] == year) for rows in wf.values()]
 
 
+# ----------------------------------------------------------------------------- ritracciamento
+
+A_ESEMPIO = 100 * PIP              # soglia degli esempi: 100 pip = 10 $ di prezzo
+R_VALORI = (0.0, 0.25, 0.5, 0.75, 1.0)
+
+
+def _sel(df: pd.DataFrame, fam: int, prm) -> pd.Series:
+    m = df[(df.famiglia == fam) & df.prm.apply(lambda p: bool(np.allclose(p, prm)))]
+    return m.iloc[0]
+
+
+def _nome_r(R: float, A: float = A_ESEMPIO) -> str:
+    if R <= 0:
+        return f"stop a {A / PIP:.0f} pip"
+    if R >= 1:
+        return "chiude quando torna al prezzo di entrata"
+    return f"chiude quando recupera il {R * 100:.0f}% della perdita"
+
+
+def _costi(r: pd.Series, per: str = "tutto") -> float:
+    return COST * OZ0 * (r[f"chiuse_profitto_{per}"] + r[f"chiuse_perdita_{per}"] + r[f"aperte_fine_{per}"])
+
+
+def report_ret(df: pd.DataFrame, dr: pd.DataFrame, years: list[int], wf_r: list[dict], top_r: pd.Series) -> list[str]:
+    L = []
+    w = L.append
+    base = _sel(df, BASE, (12 * PIP, 0, -1.0, 0, 0.0))
+    u = dr[dr.prm.apply(lambda p: p[1] == 0 and abs(p[0] - 12 * PIP) < 1e-9)]
+    sel = {R: _sel(dr, RET, (12 * PIP, 0, A_ESEMPIO, R, 0.0)) for R in R_VALORI}
+    w("## Chiudere le perdite sul ritracciamento")
+    w("")
+    w("Invece di aspettare che un'operazione in perdita torni al target, si aspetta che vada contro di A pip e poi "
+      "la si chiude sul primo rimbalzo che recupera una parte R della perdita massima. Esempio con A = 200 pip e "
+      "R = 50%: buy a 4.400, il prezzo scende a 4.380 e poi fino a 4.360 (-40 $); si chiude quando risale a 4.380, "
+      "perdendo 20 $ invece di 40. R = 0 e' un normale stop a A pip; R = 100% chiude quando il prezzo torna a quello "
+      "di entrata (si pagano solo i costi).")
+    w("")
+    w(f"Il sistema di partenza (un'operazione ogni ora, direzione casuale, target 12 pip, 0,01 lotti), con "
+      f"A = {A_ESEMPIO / PIP:.0f} pip ({_n(A_ESEMPIO, sign=False)} $) e diversi R, tutto il periodo di fila:")
+    w("")
+    w("| Uscita dalle perdite | Chiuse in profitto | Chiuse in perdita | Perdita media | Mai chiuse | Risultato | "
+      "Capitale necessario |")
+    w("|---|---:|---:|---:|---:|---:|---:|")
+    w(f"| nessuna (com'e' ora) | {_n(base.chiuse_profitto_tutto, sign=False)} | 0 | - | "
+      f"{_n(base.aperte_fine_tutto, sign=False)} | **{_n(base.risultato_tutto)} $** | "
+      f"{_n(base.capitale_tutto, sign=False)} $ |")
+    for R in reversed(R_VALORI):
+        r = sel[R]
+        media = r.perdite_tutto / max(r.chiuse_perdita_tutto, 1)
+        w(f"| {_nome_r(R)} | {_n(r.chiuse_profitto_tutto, sign=False)} | {_n(r.chiuse_perdita_tutto, sign=False)} | "
+          f"{_n(media, 1)} $ | {_n(r.aperte_fine_tutto, sign=False)} | **{_n(r.risultato_tutto)} $** | "
+          f"{_n(r.capitale_tutto, sign=False)} $ |")
+    w("")
+    r50, r0 = sel[0.5], sel[0.0]
+    m50 = r50.perdite_tutto / r50.chiuse_perdita_tutto
+    m0 = r0.perdite_tutto / r0.chiuse_perdita_tutto
+    scesa = (-m50 - COST * OZ0) / (1 - 0.5) / OZ0
+    w("Chiudere sul rimbalzo toglie le operazioni mai chiuse e taglia perdita e capitale necessario, ma solo se non "
+      "si aspetta troppo: aspettando un rimbalzo grande, o il ritorno al prezzo di entrata, restano aperte proprio "
+      f"le operazioni che non tornano mai. E la perdita media e' quasi quella dello stop ({_n(m50, 1)} $ contro "
+      f"{_n(m0, 1)} $): prima di rimbalzare del 50% il prezzo e' sceso in media di circa {_n(scesa, sign=False)} $.")
+    w("")
+    w("Tutte le combinazioni di soglia e recupero per lo stesso sistema (risultato in $ su tutto il periodo; tra "
+      "parentesi il capitale necessario):")
+    w("")
+    w("| Soglia | " + " | ".join(("stop" if R <= 0 else "prezzo di entrata" if R >= 1 else f"recupera il {R * 100:.0f}%")
+                                 for R in R_VALORI) + " |")
+    w("|---|" + "---:|" * len(R_VALORI))
+    for A in sorted({p[2] for p in u.prm}):
+        cells = []
+        for R in R_VALORI:
+            r = _sel(u, RET, (12 * PIP, 0, A, R, 0.0))
+            cells.append(f"{_n(r.risultato_tutto)} ({_n(r.capitale_tutto, sign=False)})")
+        w(f"| {A / PIP:.0f} pip | " + " | ".join(cells) + " |")
+    w("")
+    lordo = [r.risultato_tutto + _costi(r) for _, r in u.iterrows() if r.prm[3] <= 0.5 and r.prm[2] <= 200 * PIP]
+    w(f"Tutte in perdita. Prima dei costi, con soglia fino a 200 pip e recupero fino al 50%, il risultato va da "
+      f"{_n(min(lordo))} a {_n(max(lordo))} $, mentre i costi pagati sono circa {_n(round(_costi(r50), -2), sign=False)} $ "
+      f"({_n(_costi(r50) / COST / OZ0, sign=False)} operazioni per 0,20 $): nemmeno la migliore li copre. Anno per "
+      "anno, con soglia 100 pip:")
+    w("")
+    w("| Uscita dalle perdite | " + " | ".join(str(y) for y in years) + " | Totale |")
+    w("|---|" + "---:|" * (len(years) + 1))
+    for R in (0.0, 0.5):
+        r = sel[R]
+        w(f"| {_nome_r(R)} | " + " | ".join(_n(r[f'risultato_{y}']) for y in years)
+          + f" | **{_n(r.risultato_tutto)}** |")
+    w("")
+    w("Il rimbalzo fa un po' meglio dello stop negli anni in cui l'oro oscilla (e prima del 2024 i dati PAXG, meno "
+      "precisi, esagerano i rimbalzi) e peggio nel 2025-2026, anni di tendenze forti: quando il prezzo corre, "
+      "le operazioni contro rimbalzano poco e chiudono piu' lontano.")
+    w("")
+    n_dir = {m: dr[dr.prm.apply(lambda p, m=m: p[1] == m)] for m in range(4)}
+    n_ult = (n_dir[0][[f"risultato_{y}" for y in years[-2:]]] < 0).all(axis=1).sum()
+    w(f"Guardando il passato su tutte le {len(dr)} combinazioni (target 12, 30, 100 pip; quattro direzioni; soglia "
+      "20, 50, 100, 200, 500, 1000 pip; recupero 0, 25, 50, 75, 100%): "
+      + (f"in guadagno ogni anno {int(dr.ogni_anno.sum())}" if dr.ogni_anno.any() else "nessuna e' in guadagno ogni anno")
+      + f"; in guadagno su tutto il periodo {int((dr.risultato_tutto > 0).sum())}: "
+      + ", ".join(f"{DIREZIONI[m]} {int((d.risultato_tutto > 0).sum())} su {len(d)}" for m, d in n_dir.items())
+      + ". Con direzione casuale, negli ultimi due anni ("
+      + " e ".join(str(y) for y in years[-2:]) + f") perdono {int(n_ult)} combinazioni su {len(n_dir[0])}"
+      + f". La migliore: {top_r.valori}, {_n(top_r.somma)} $ con {_n(top_r.cap_anno, sign=False)} $ di capitale "
+        "nell'anno peggiore. Stessi valori, cambia solo la direzione:")
+    w("")
+    w("| Direzione | " + " | ".join(str(y) for y in years) + " | Totale | Capitale anno peggiore |")
+    w("|---|" + "---:|" * (len(years) + 2))
+    for mode in range(4):
+        t = twin(dr, RET, top_r.prm, mode)
+        if t is None:
+            continue
+        w(f"| {DIREZIONI[mode]} | " + " | ".join(_n(t[f'risultato_{y}']) for y in years)
+          + f" | **{_n(t.somma)}** | {_n(t.cap_anno, sign=False)} |")
+    w("")
+    w("Valori scelti prima (migliori dei due anni precedenti), conto vero come sopra:")
+    w("")
+    L.extend(_wf_table(wf_r))
+    w("")
+    n_pari = sum(r["prm"][3] >= 1.0 for r in wf_r)
+    if n_pari:
+        w(f"Il test sceglie spesso proprio le varianti che aspettano il ritorno al prezzo di entrata ({n_pari} anni su "
+          f"{len(wf_r)}): nei due anni prima sembravano le migliori, perche' quasi tutte le operazioni tornavano; poi "
+          "arriva il movimento che non torna.")
+        w("")
+    w("![ritracciamento](recovery_ritracciamento.png)")
+    w("")
+    return L
+
+
+def plot_ret(df: pd.DataFrame, dr: pd.DataFrame, path: Path) -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import FuncFormatter
+
+    base = _sel(df, BASE, (12 * PIP, 0, -1.0, 0, 0.0))
+    rows = [("Nessuna uscita (com'e' ora)", base, "#8a8a8a")]
+    for R in reversed(R_VALORI):
+        nome = _nome_r(R)
+        rows.append((nome[0].upper() + nome[1:], _sel(dr, RET, (12 * PIP, 0, A_ESEMPIO, R, 0.0)), "#257de0"))
+    ink, ink2, grid = "#191919", "#666666", "#e6e6e6"
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 4.6), sharey=True)
+    y = np.arange(len(rows))[::-1]
+    res = np.array([r.risultato_tutto for _, r, _ in rows])
+    cap = np.array([r.capitale_tutto for _, r, _ in rows])
+    col = [c for _, _, c in rows]
+    ax1.barh(y, res, color=col, height=0.62)
+    ax2.barh(y, cap, color=col, height=0.62)
+    for yy, v in zip(y, res):
+        ax1.text(v - abs(res).max() * 0.02, yy, f"{_n(v)} \\$", va="center", ha="right", fontsize=9, color=ink)
+    for yy, v in zip(y, cap):
+        ax2.text(v + cap.max() * 0.02, yy, f"{_n(v, sign=False)} \\$", va="center", ha="left", fontsize=9, color=ink)
+    ax1.set_xlim(res.min() * 1.42, 0)
+    ax2.set_xlim(0, cap.max() * 1.42)
+    ax1.set_yticks(y, [n for n, _, _ in rows])
+    ax1.set_title("Risultato in sei anni", color=ink, fontsize=10, loc="left")
+    ax2.set_title("Capitale necessario", color=ink, fontsize=10, loc="left")
+    fmt = FuncFormatter(lambda v, _: f"{_n(v / 1000, sign=v < 0)}k" if v else "0")
+    for ax in (ax1, ax2):
+        ax.xaxis.set_major_formatter(fmt)
+        ax.grid(axis="x", color=grid, lw=0.8)
+        ax.set_axisbelow(True)
+        ax.spines[["top", "right", "left"]].set_visible(False)
+        ax.tick_params(colors=ink2, labelsize=9, length=0)
+    ax1.axvline(0, color=ink2, lw=1)
+    fig.suptitle("Chiudere le perdite sul rimbalzo: si perde molto meno, ma si perde", color=ink, fontsize=13,
+                 x=0.02, ha="left")
+    fig.text(0.02, 0.885, "Un'operazione ogni ora, direzione casuale, target 12 pip, 0,01 lotti, oro 2020-2026. "
+                          f"Uscite dopo {A_ESEMPIO / PIP:.0f} pip contro. Costi pagati: circa "
+                          f"{_n(round(_costi(rows[3][1]), -2), sign=False)} \\$.", color=ink2, fontsize=9,
+             ha="left")
+    fig.tight_layout(rect=(0, 0, 1, 0.9))
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
 # ----------------------------------------------------------------------------- testo
 
 def _n(x: float, dec: int = 0, sign: bool = True) -> str:
@@ -793,7 +1045,23 @@ def _esito(r: dict) -> str:
     return _pct(r["pct"])
 
 
-def report(g: dict, df: pd.DataFrame, years: list[int], wf: dict, tops: dict, over, swaps: dict) -> str:
+def _wf_table(rows: list[dict]) -> list[str]:
+    out = ["| Anno | Valori scelti (migliori nei due anni prima) | Deposito | Valore massimo | Valore finale | Esito |",
+           "|---|---|---:|---:|---:|---|"]
+    for r in rows:
+        out.append(f"| {r['anno']} | {r['valori']} | {_n(r['conto'], sign=False)} | "
+                   f"{_n(r['massimo'], sign=False)} ({r['giorno_max']:%d/%m}) | "
+                   f"{_n(max(r['finale'], 0.0), sign=False)} | {_esito(r)} |")
+    dep = sum(r["conto"] for r in rows)
+    kept = sum(max(r["finale"], 0.0) for r in rows)
+    nz = sum(r["azzerato"] for r in rows)
+    out += ["", f"Conti azzerati: {nz} su {len(rows)}. Versati in tutto {_n(dep, sign=False)} $ (un conto nuovo ogni "
+                f"anno), rimasti {_n(kept, sign=False)} $: {_n(kept - dep)} $."]
+    return out
+
+
+def report(g: dict, df: pd.DataFrame, years: list[int], wf: dict, tops: dict, over, swaps: dict,
+           dr: pd.DataFrame, wf_r: list[dict], top_r: pd.Series) -> str:
     L = []
     w = L.append
     base = df[(df.famiglia == BASE) & df.prm.apply(lambda p: tuple(p) == (12 * PIP, 0, -1.0, 0, 0.0))].iloc[0]
@@ -820,6 +1088,8 @@ def report(g: dict, df: pd.DataFrame, years: list[int], wf: dict, tops: dict, ov
     w("4. **Copertura a lotti crescenti** (zone recovery): se il prezzo va contro di Z pip si apre un'operazione "
       "opposta con il lotto che serve perche' il gruppo, all'uscita (T pip oltre la zona), chiuda in profitto; se "
       "il prezzo torna indietro si ricopre dall'altro lato con un lotto ancora piu' grande, e cosi' via.")
+    w("5. **Chiusura sul ritracciamento**: se un'operazione va contro di A pip, la si chiude sul primo rimbalzo che "
+      "recupera una parte della perdita massima (sezione dedicata piu' sotto).")
     w("")
     w("## Il punto di partenza: target fisso di 12 pip, nessun contrappeso")
     w("")
@@ -906,18 +1176,7 @@ def report(g: dict, df: pd.DataFrame, years: list[int], wf: dict, tops: dict, ov
     for f, rows in wf.items():
         w(f"**{FAMIGLIE[f]}**")
         w("")
-        w("| Anno | Valori scelti (migliori nei due anni prima) | Deposito | Valore massimo | Valore finale | Esito |")
-        w("|---|---|---:|---:|---:|---|")
-        for r in rows:
-            w(f"| {r['anno']} | {r['valori']} | {_n(r['conto'], sign=False)} | "
-              f"{_n(r['massimo'], sign=False)} ({r['giorno_max']:%d/%m}) | {_n(max(r['finale'], 0.0), sign=False)} | "
-              f"{_esito(r)} |")
-        dep = sum(r["conto"] for r in rows)
-        kept = sum(max(r["finale"], 0.0) for r in rows)
-        nz = sum(r["azzerato"] for r in rows)
-        w("")
-        w(f"Conti azzerati: {nz} su {len(rows)}. Versati in tutto {_n(dep, sign=False)} $ (un conto nuovo ogni anno), "
-          f"rimasti {_n(kept, sign=False)} $: {_n(kept - dep)} $.")
+        L.extend(_wf_table(rows))
         w("")
     neg = min(r["finale"] for rows in wf.values() for r in rows)
     if neg < 0:
@@ -939,6 +1198,7 @@ def report(g: dict, df: pd.DataFrame, years: list[int], wf: dict, tops: dict, ov
     for f, (on, r) in swaps.items():
         w(f"| {FAMIGLIE[f]} | {_n(on, sign=False)} | {_n(-SWAP_EX * on)} $ | {_n(r)} $ |")
     w("")
+    L.extend(report_ret(df, dr, years, wf_r, top_r))
     w("## Conclusione")
     w("")
     w("- Le operazioni mai chiuse si possono far sparire solo pagandole con qualcos'altro: con le vincite (chiusura "
@@ -961,6 +1221,13 @@ def report(g: dict, df: pd.DataFrame, years: list[int], wf: dict, tops: dict, ov
       f"{_n(big['conto'], sign=False)} a {_n(big['massimo'], sign=False)} $ ({big['giorno_max']:%d/%m}) e si e' "
       f"azzerato il {big['giorno']:%d/%m}. Per questo questi EA convincono nei primi mesi: il conto sale quasi "
       "ogni giorno, finche' arriva il movimento che non torna indietro.")
+    u50 = _sel(dr, RET, (12 * PIP, 0, A_ESEMPIO, 0.5, 0.0))
+    nu = dr[dr.prm.apply(lambda p: p[1] == 0 and abs(p[0] - 12 * PIP) < 1e-9)]
+    w(f"- Chiudere le perdite sul ritracciamento fa perdere molto meno che tenerle aperte: con direzione casuale e "
+      f"target 12 pip, da {_n(base.risultato_tutto)} a {_n(u50.risultato_tutto)} $ (recupero del 50% dopo 100 pip), "
+      f"con {_n(u50.capitale_tutto, sign=False)} $ di capitale invece di {_n(base.capitale_tutto, sign=False)}. Ma "
+      f"tutte le {len(nu)} combinazioni di quel sistema perdono: funziona come uno stop, e si perde circa quanto si "
+      "paga di costi.")
     w("- Il guadagno di questi metodi non viene dai valori ma da cosa fa il mercato (sale, scende con rimbalzi, "
       "corre). Per guadagnare in modo stabile serve un ingresso che indovini la direzione piu' spesso di una "
       "moneta, abbastanza da coprire i costi; nessuna regola di uscita o di copertura lo crea.")
@@ -982,7 +1249,10 @@ def report(g: dict, df: pd.DataFrame, years: list[int], wf: dict, tops: dict, ov
       "sell; chiusura del gruppo a 0, 5, 50 $ o mai; aperte senza limite o al massimo 10. Media: solo buy, solo sell, "
       "buy e sell; distanza 20, 50, 100, 200, 500, 1000 pip; lotto uguale, x1,5, x2; massimo 3, 5, 10, 20, 50 "
       "operazioni; chiusura a +12, +50, +200 pip dal prezzo medio. Copertura: zona 20, 50, 100, 200, 500, 1000 pip; "
-      "uscita 20, 50, 100, 200, 500 pip oltre la zona; massimo 3, 5, 8, 12, 30 coperture.")
+      "uscita 20, 50, 100, 200, 500 pip oltre la zona; massimo 3, 5, 8, 12, 30 coperture. Ritracciamento: target "
+      "12, 30, 100 pip; direzione casuale, solo buy, solo sell, buy e sell; soglia 20, 50, 100, 200, 500, 1000 "
+      "pip; recupero 0 (stop), 25, 50, 75, 100% (prezzo di entrata). Le uscite sul rimbalzo sono eseguite al "
+      "prezzo di soglia, nei gap al primo prezzo.")
     w("")
     w("    python -m research.recovery")
     return "\n".join(L) + "\n"
@@ -996,6 +1266,9 @@ def main() -> None:
     df = add_scores(search(g), years)
     tops = {f: best(df, f) for f in (BASE, GRID, ZONE)}
     wf = {f: walk_forward(df, g, f, years) for f in (BASE, GRID, ZONE)}
+    dr = add_scores(search(g, tasks=configs_ret()), years)
+    top_r = best(dr, RET)
+    wf_r = walk_forward(dr, g, RET, years)
     over = overlap_check(tops)
     swaps = {}
     for f, r in tops.items():
@@ -1003,11 +1276,12 @@ def main() -> None:
         swaps[f] = (-s["swap"], float(r.risultato_tutto))
     RESULTS.mkdir(exist_ok=True)
     plot_year(g, wf, 2026, RESULTS / "recovery_2026.png")
+    plot_ret(df, dr, RESULTS / "recovery_ritracciamento.png")
     cols = ["famiglia", "valori", "somma", "cap_anno", "ogni_anno", "risultato_tutto", "capitale_tutto"] + \
            [f"{k}_{y}" for y in years for k in ("risultato", "capitale")]
-    df[cols].sort_values(["famiglia", "somma"], ascending=[True, False]).to_csv(
+    pd.concat([df, dr])[cols].sort_values(["famiglia", "somma"], ascending=[True, False]).to_csv(
         RESULTS / "recovery_combinazioni.csv", index=False, float_format="%.2f")
-    (RESULTS / "recovery.md").write_text(report(g, df, years, wf, tops, over, swaps))
+    (RESULTS / "recovery.md").write_text(report(g, df, years, wf, tops, over, swaps, dr, wf_r, top_r))
     print(f"fatto in {time.time() - t0:.0f} s")
 
 
