@@ -174,9 +174,15 @@ def simulate(returns: np.ndarray, firm: FirmRules, target_vol: float, periods_pe
     start = np.zeros(n, dtype=np.int64)
     alive = np.ones(n, dtype=bool)
     phase_p = []
+    fail_dd = np.zeros(n, dtype=bool)
+    timeout = np.zeros(n, dtype=bool)
     for ph in firm.phases:
         passed, end = run_phase(paths, start, alive, ph, guard, max_eval_days, sigma_d, rng)
         phase_p.append(float(passed[alive].mean()) if alive.any() else 0.0)
+        not_passed = alive & ~passed
+        to = not_passed & ((end - start) >= max_eval_days)
+        timeout |= to
+        fail_dd |= not_passed & ~to
         alive &= passed
         start = np.where(passed, end, start)
     funded = alive
@@ -191,6 +197,8 @@ def simulate(returns: np.ndarray, firm: FirmRules, target_vol: float, periods_pe
         "vol_obiettivo": target_vol,
         "p_fasi": phase_p,
         "p_finanziato": float(funded.mean()),
+        "p_bocciato_drawdown": float(fail_dd.mean()),
+        "p_tempo_scaduto": float(timeout.mean()),
         "mesi_mediani_al_finanziato": float(np.median(eval_days[funded]) / (periods_per_year / 12))
         if funded.any() else float("nan"),
         "p_almeno_un_payout": float((n_pay > 0).mean()),
@@ -202,6 +210,38 @@ def simulate(returns: np.ndarray, firm: FirmRules, target_vol: float, periods_pe
 
 def _usd(x: float) -> str:
     return f"{x:,.0f} $".replace(",", ".")
+
+
+def historical_starts(returns: np.ndarray, firm: FirmRules, phase_days: int = 365,
+                      guard: Guard = Guard(), seed: int = 0) -> dict:
+    """Challenge iniziate in OGNI giorno dello storico, sulla sequenza reale dei rendimenti.
+
+    Nessun ricampionamento: i cali veri restano dove sono capitati. Si usano solo le partenze
+    che hanno abbastanza dati dopo di se' per completare tutte le fasi.
+    """
+    r = np.asarray(returns, dtype=float)
+    length = phase_days * len(firm.phases)
+    if r.size <= length:
+        raise ValueError("storico troppo corto")
+    paths = np.lib.stride_tricks.sliding_window_view(r, length)[: r.size - length]
+    n = paths.shape[0]
+    rng = np.random.default_rng(seed)
+    sigma_d = float(r.std(ddof=1))
+    start = np.zeros(n, dtype=np.int64)
+    alive = np.ones(n, dtype=bool)
+    fail_dd = np.zeros(n, dtype=bool)
+    timeout = np.zeros(n, dtype=bool)
+    for ph in firm.phases:
+        passed, end = run_phase(paths, start, alive, ph, guard, phase_days, sigma_d, rng)
+        not_passed = alive & ~passed
+        to = not_passed & ((end - start) >= phase_days)
+        timeout |= to
+        fail_dd |= not_passed & ~to
+        alive &= passed
+        start = np.where(passed, end, start)
+    return {"partenze": n, "p_passa": float(alive.mean()), "p_bocciato_drawdown": float(fail_dd.mean()),
+            "p_tempo_scaduto": float(timeout.mean()),
+            "giorni_mediani": float(np.median(start[alive])) if alive.any() else float("nan")}
 
 
 def edge_variants(returns: np.ndarray, realistic_sharpe: float = 0.6,
@@ -272,6 +312,26 @@ def main() -> None:
     for fname, vname, v, net in best_rows:
         lines.append(f"| {fname} | {vname} | {v:.0%} | {_usd(net)} |")
     lines += ["", "![prop portfolio](prop_portfolio.png)"]
+
+    # Verifica sulla sequenza reale: una challenge iniziata in ogni giorno dello storico
+    hist = ["", "## Verifica sulla sequenza REALE (piu' affidabile della simulazione)", "",
+            "Il ricampionamento a blocchi di 20 giorni mescola i periodi buoni e cattivi e risulta "
+            "OTTIMISTA: il trend following guadagna a ondate, con lunghe fasi piatte. Qui invece si fa "
+            "partire una 2-step in ogni giorno dello storico e si applicano le regole della prop ai "
+            "rendimenti veri che sono seguiti (massimo 2 anni per fase). Riferimento 'pura fortuna' con "
+            "stop dell'EA all'80%: circa 27%.", "",
+            "| Vantaggio | Volatilita' | Partenze | Passa | Bocciato per drawdown | Non finisce in 2 anni/fase | "
+            "Giorni tipici |", "|---|---:|---:|---:|---:|---:|---:|"]
+    for vname, r in variants.items():
+        if "Nessun" in vname:
+            continue
+        for v in (0.06, 0.08, 0.10, 0.13, 0.20):
+            x = r * (v / (r.std(ddof=1) * math.sqrt(365)))
+            h = historical_starts(x, CFD_2STEP_100K, phase_days=730)
+            hist.append(f"| {vname} | {v:.0%} | {h['partenze']} | {h['p_passa']:.0%} | "
+                        f"{h['p_bocciato_drawdown']:.0%} | {h['p_tempo_scaduto']:.0%} | {h['giorni_mediani']:.0f} |")
+    lines = lines[:2] + ["> **Attenzione:** le tabelle di simulazione qui sotto sono ottimiste; vedi la verifica sulla "
+                         "sequenza reale in fondo.", ""] + lines[2:] + hist
     (RESULTS / "prop_portfolio.md").write_text("\n".join(lines), encoding="utf-8")
     print("\n".join(lines))
 

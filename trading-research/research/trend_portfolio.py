@@ -230,7 +230,7 @@ def hybrid_experiment() -> str:
         giorni (solo dati passati).
     """
     from data.binance import load_funding, load_klines
-    from propsim.portfolio import simulate
+    from propsim.portfolio import historical_starts, simulate
     from propsim.rules import CFD_2STEP_100K
 
     coins = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "LTCUSDT", "ADAUSDT", "DOGEUSDT"]
@@ -274,6 +274,7 @@ def hybrid_experiment() -> str:
         m = metrics(r, n_trials=len(variants))
         vol = r.std() * math.sqrt(365)
         prop = simulate(r.to_numpy(), CFD_2STEP_100K, target_vol=vol, n=6000)
+        prop["storico"] = historical_starts(r.to_numpy(), CFD_2STEP_100K)
         rows.append((name, m, prop))
         print(name, round(m["Sharpe"], 2), round(m["MaxDD"], 3), round(prop["p_finanziato"], 3))
 
@@ -284,13 +285,31 @@ def hybrid_experiment() -> str:
           "8 cripto con perpetual + PAXG, giugno 2020 -> ottobre 2026, trend following long/short, costi 0,06%, "
           "funding incluso nel P&L. 'Meta' alta' = sopra la mediana del giorno. Prop: 2-step 100k simulata con i "
           f"rendimenti di ogni variante al suo livello di rischio. DSR con {len(variants)} varianti provate.", "",
-          "| Variante | Rendimento annuo | Volatilita' | Sharpe | Max DD | Mesi positivi | DSR | "
-          "P(finanziato) | Mesi mediani | Netto per tentativo |",
-          "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+          "## Con le regole della prop (2-step 100k: perdita max 10%, giornaliera 5%; l'EA chiude a -8% e -4%)", "",
+          "| Variante | Passa entrambe le fasi | Bocciato per drawdown | Non finisce in 3 anni | Mesi tipici "
+          "per passare | Netto per tentativo |",
+          "|---|---:|---:|---:|---:|---:|"]
+    for name, m, prop in rows:
+        md.append(f"| {name} | {pct(prop['p_finanziato'])} | {pct(prop['p_bocciato_drawdown'])} | "
+                  f"{pct(prop['p_tempo_scaduto'])} | {prop['mesi_mediani_al_finanziato']:.1f} | "
+                  f"{prop['netto_medio']:,.0f} $ |".replace(",", "."))
+    md += ["", "## Verifica sulla sequenza REALE: una challenge iniziata in ogni giorno dello storico", "",
+           "Nessuna simulazione: per ogni giorno di partenza si applicano le regole della prop ai rendimenti "
+           "veri che sono seguiti (massimo 1 anno per fase).", "",
+           "| Variante | Partenze | Passa | Bocciato per drawdown | Non finisce | Giorni tipici per passare |",
+           "|---|---:|---:|---:|---:|---:|"]
+    for name, m, prop in rows:
+        h = prop["storico"]
+        md.append(f"| {name} | {h['partenze']} | {pct(h['p_passa'])} | {pct(h['p_bocciato_drawdown'])} | "
+                  f"{pct(h['p_tempo_scaduto'])} | {h['giorni_mediani']:.0f} |")
+    md += ["", "## La strategia da sola, su tutto lo storico (SENZA regole prop)", "",
+           "Il calo massimo qui e' il peggiore in 6 anni: in una challenge conta solo se capita nel periodo "
+           "della challenge, ed e' gia' incluso nella tabella sopra.", "",
+           "| Variante | Rendimento annuo | Volatilita' | Sharpe | Peggior calo in 6 anni | Mesi positivi | DSR |",
+           "|---|---:|---:|---:|---:|---:|---:|"]
     for name, m, prop in rows:
         md.append(f"| {name} | {pct(m['CAGR'])} | {pct(m['Vol'])} | {m['Sharpe']:.2f} | {pct(m['MaxDD'])} | "
-                  f"{pct(m['Mesi positivi'])} | {pct(m['DSR'])} | {pct(prop['p_finanziato'])} | "
-                  f"{prop['mesi_mediani_al_finanziato']:.1f} | {prop['netto_medio']:,.0f} $ |".replace(",", "."))
+                  f"{pct(m['Mesi positivi'])} | {pct(m['DSR'])} |")
     text = "\n".join(md)
     (RESULTS / "hybrid_risk.md").write_text(text, encoding="utf-8")
     return text

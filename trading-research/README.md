@@ -43,11 +43,14 @@ backtest ed esperimenti su dati reali (oro e cripto, archivio pubblico di Binanc
    contratto liquido il vantaggio sparisce. Lo stesso vale per i backtest MT5 "solo prezzi di
    apertura" o con spread irrealistici.
 
-8. **Sulle prop un vantaggio vero funziona, ma è lento.** Ho simulato un portafoglio trend
-   following su una 2-step da 100k, con l'EA che chiude all'80% dei limiti. Con uno Sharpe
-   realistico di 0,6 e volatilità 8%: **54%** di probabilità di essere finanziati, ma in una
-   mediana di **circa 15 mesi**, con un netto atteso di circa +5,2k $ per tentativo. Senza
-   vantaggio conviene solo la "lotteria" ad alta volatilità, che le prop limitano.
+8. **Sulle prop un vantaggio vero aiuta, ma poco.** Applicando le regole di una 2-step 100k
+   (con l'EA che chiude all'80% dei limiti) alla sequenza **reale** dei rendimenti, cioè
+   facendo partire una challenge in ogni giorno dello storico, con un vantaggio realistico
+   (Sharpe 0,6) si passa nel **25–45%** dei casi, a seconda di dati e rischio, in 2–8 mesi.
+   La pura fortuna dà circa il 27%. Il box del 10% è stretto rispetto alle oscillazioni
+   normali di una strategia con un vantaggio piccolo. La simulazione a blocchi indicava 54%
+   ed era **ottimista**, perché mescola i periodi buoni e cattivi del trend following, che
+   invece guadagna a ondate.
 9. **L'oro intraday non offre vantaggi semplici.** Ho testato tre ipotesi fissate in anticipo,
    dentro (2021–2025) e fuori campione (dicembre 2025 – ottobre 2026), con i costi.
    - **H1, sessione asiatica long e New York short:** stesso segno nei due periodi, ma non

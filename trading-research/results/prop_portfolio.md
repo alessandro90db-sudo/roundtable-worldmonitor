@@ -1,5 +1,7 @@
 # Prop firm con un vantaggio VERO: trend following a portafoglio
 
+> **Attenzione:** le tabelle di simulazione qui sotto sono ottimiste; vedi la verifica sulla sequenza reale in fondo.
+
 Rendimenti giornalieri del trend following (research/trend_following.py, 2020-2026) ricampionati a blocchi di 20 giorni (10.000 percorsi), scalati alla volatilita' annua indicata. L'EA chiude tutto all'80% dei limiti giornaliero/totale (minimo intraday simulato con un ponte browniano). Massimo 3 anni per fase, payout su 2 anni di conto finanziato. Gap di apertura non modellati: nella realta' lo stop puo' scattare peggio.
 
 ## 2-step 100k (statica)
@@ -72,3 +74,20 @@ Rendimenti giornalieri del trend following (research/trend_following.py, 2020-20
 | 1-step 100k (trailing, best day 50%) | Nessun vantaggio (Sharpe 0) | 20% | 1.018 $ |
 
 ![prop portfolio](prop_portfolio.png)
+
+## Verifica sulla sequenza REALE (piu' affidabile della simulazione)
+
+Il ricampionamento a blocchi di 20 giorni mescola i periodi buoni e cattivi e risulta OTTIMISTA: il trend following guadagna a ondate, con lunghe fasi piatte. Qui invece si fa partire una 2-step in ogni giorno dello storico e si applicano le regole della prop ai rendimenti veri che sono seguiti (massimo 2 anni per fase). Riferimento 'pura fortuna' con stop dell'EA all'80%: circa 27%.
+
+| Vantaggio | Volatilita' | Partenze | Passa | Bocciato per drawdown | Non finisce in 2 anni/fase | Giorni tipici |
+|---|---:|---:|---:|---:|---:|---:|
+| Ottimistico (storico, Sharpe 1,3) | 6% | 1036 | 62% | 1% | 37% | 290 |
+| Ottimistico (storico, Sharpe 1,3) | 8% | 1036 | 64% | 10% | 26% | 239 |
+| Ottimistico (storico, Sharpe 1,3) | 10% | 1036 | 70% | 22% | 8% | 196 |
+| Ottimistico (storico, Sharpe 1,3) | 13% | 1036 | 60% | 40% | 0% | 125 |
+| Ottimistico (storico, Sharpe 1,3) | 20% | 1036 | 57% | 43% | 0% | 58 |
+| Realistico (Sharpe 0,6) | 6% | 1036 | 41% | 41% | 18% | 242 |
+| Realistico (Sharpe 0,6) | 8% | 1036 | 46% | 54% | 0% | 209 |
+| Realistico (Sharpe 0,6) | 10% | 1036 | 39% | 61% | 0% | 164 |
+| Realistico (Sharpe 0,6) | 13% | 1036 | 39% | 61% | 0% | 96 |
+| Realistico (Sharpe 0,6) | 20% | 1036 | 42% | 58% | 0% | 46 |

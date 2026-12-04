@@ -63,9 +63,10 @@ oggi applicati al 2015 sarebbe falso. Il carry si valuta quindi solo in demo e d
   può arrivare al 10–15% con volatilità 8%.
 - Rende quando ci sono grandi tendenze (crisi, rally delle materie prime) e soffre nei
   mercati laterali.
-- **Non serve a passare una prop in pochi giorni.** Con un vantaggio realistico la
-  simulazione dà in mediana **12–16 mesi** per arrivare al conto finanziato, con circa il
-  55% di probabilità (vedi `results/prop_portfolio.md`).
+- **Non serve a passare una prop in pochi giorni.** Applicando le regole di una 2-step alla
+  sequenza reale dei rendimenti, con un vantaggio realistico si passa nel 25–45% dei casi
+  (la pura fortuna dà circa il 27%), in 2–8 mesi. Il vantaggio aiuta, ma poco: il box del 10%
+  è stretto (vedi `results/prop_portfolio.md` e `results/hybrid_risk.md`).
 
 ## Versione pronta per FTMO
 
