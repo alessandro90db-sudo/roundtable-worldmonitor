@@ -93,6 +93,25 @@ backtest ed esperimenti su dati reali (oro e cripto, archivio pubblico di Binanc
       fa 84.812 operazioni in 3 mesi e perde 317.969 $.
     - Con le regole di una prop, nessuna delle 1.548 challenge simulate passa.
 
+12. **Controbilanciare le operazioni mai chiuse non toglie il rischio: lo sposta.** Sei anni
+    di oro a 1 minuto (agosto 2020–novembre 2026), 1.056 combinazioni di valori per i metodi
+    usati dagli EA in commercio, con le regole del broker (leva 1:100, chiusura d'ufficio
+    sotto il 50% di margine, partenza da 0,01 lotti).
+    - **Metodi:** chiusura di gruppo (le vincite pagano le operazioni rimaste aperte), media
+      o griglia (altre operazioni contro, tutto chiude dal prezzo medio) e copertura a lotti
+      crescenti (zone recovery). Il blocco con lotto uguale congela la perdita, come uno stop.
+    - **Senza contrappeso** (target fisso a 12 pip, un'operazione ogni ora): 37.380
+      operazioni chiuse, tutte in profitto, ma le 126 mai chiuse valgono −144.229 $.
+      Risultato −105.503 $.
+    - **Guardando il passato** si trovano valori che guadagnano: i migliori fanno da +17.265 a
+      +20.241 $ in sei anni, con 3.391–12.847 $ sul conto nell'anno peggiore. Ma chiusura di
+      gruppo e media sono "solo buy" mentre l'oro è più che raddoppiato: con la direzione
+      opposta perdono o chiedono molto più capitale.
+    - **Scegliendo i valori prima** (i migliori dei due anni precedenti, usati nell'anno
+      dopo) il conto si azzera in 3, 4 e 3 anni su 5. Prima di azzerarsi i conti crescono:
+      nel 2026 la media passa da 5.390 a 66.381 $ in quattro settimane e si azzera in due
+      giorni ([grafico](results/recovery_2026.png)).
+
 Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 [`results/trend_carry.md`](results/trend_carry.md),
 [`results/funding_carry.md`](results/funding_carry.md),
@@ -103,7 +122,8 @@ Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 [`results/trend_following.md`](results/trend_following.md),
 [`results/hybrid_risk.md`](results/hybrid_risk.md),
 [`results/news_straddle.md`](results/news_straddle.md),
-[`results/small_tp.md`](results/small_tp.md).
+[`results/small_tp.md`](results/small_tp.md),
+[`results/recovery.md`](results/recovery.md).
 
 ![passaggio vs edge](results/propsim_pass_vs_edge.png)
 
@@ -113,21 +133,21 @@ Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 |---|---|
 | `propsim/` | Simulatore Monte Carlo di challenge e conti finanziati, a singoli trade o con i rendimenti giornalieri di una strategia (`portfolio.py`). Gestisce floor statico, trailing di fine giornata o intraday (con MFE dei trade), perdita giornaliera, giorni minimi, consistenza, payout, split, fee, abbonamenti e attivazione. È verificato contro i risultati teorici. |
 | `validation/` | Dice se un backtest prova qualcosa: PSR, **Deflated Sharpe** (corregge per il numero di varianti provate), track record minimo, PBO/CSCV, bootstrap a blocchi e drawdown Monte Carlo. Include un lettore di CSV e degli export "Deals/Affari" di MT5. `oos_monitor` traccia le rette PROMUOVI/FERMA del test sequenziale (SPRT) per il periodo dopo il sigillo. |
-| `research/` | Esperimenti sull'oro (ingressi casuali, regimi, progressione dei lotti, ipotesi intraday), trend following giornaliero, straddle sulle notizie, target piccolo tick per tick (`small_tp.py`) e la versione Python di riferimento della logica dell'EA (`trend_portfolio.py`). |
+| `research/` | Esperimenti sull'oro (ingressi casuali, regimi, progressione dei lotti, ipotesi intraday), trend following giornaliero, straddle sulle notizie, target piccolo tick per tick (`small_tp.py`), modi per controbilanciare le operazioni mai chiuse (`recovery.py`) e la versione Python di riferimento della logica dell'EA (`trend_portfolio.py`). |
 | `mt5/` | **EA per MetaTrader 5** `TrendPortfolio_PropGuard.mq5`: portafoglio trend following multi-strumento con volatilità obiettivo e protezione delle regole prop. Guida in italiano in [`mt5/LEGGIMI.md`](mt5/LEGGIMI.md). In `mt5/tools/` ci sono il controllo di sintassi con g++ e un mini-simulatore che esegue la logica dell'EA e la confronta con Python. |
 | `data/` | Downloader dell'archivio pubblico Binance (`data.binance.vision`): candele, funding e tick (scambi aggregati). I dati scaricati non vengono versionati. |
 | `results/` | Tabelle e grafici generati. |
-| `tests/` | 28 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); l'EA ha la stessa logica della versione Python e le protezioni funzionano. |
+| `tests/` | 33 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); l'EA ha la stessa logica della versione Python e le protezioni funzionano. |
 
 ## Uso
 
 ```bash
 cd trading-research
 pip install -r requirements.txt
-python -m pytest                                   # 28 test
+python -m pytest                                   # 33 test
 
 # dati (oro: PAXG e XAUUSDT perpetual; cripto giornaliere)
-python -m data.binance --market um   --symbol XAUUSDT  --interval 1m --start 2025-12 --end 2026-10
+python -m data.binance --market um   --symbol XAUUSDT  --interval 1m --start 2025-12 --end 2026-11
 python -m data.binance --market spot --symbol PAXGUSDT --interval 1m --start 2020-08 --end 2026-10
 python -m data.binance --market spot --symbol BTCUSDT  --interval 1d --start 2017-08 --end 2026-10
 
@@ -140,6 +160,7 @@ python -m propsim.portfolio                        # prop + trend  -> results/pr
 python mt5/tools/ea_logic_test.py                  # EA vs Python (con e senza carry) e protezioni
 python mt5/tools/make_ftmo_variant.py              # rigenera la versione FTMO dall'EA principale
 python -m research.funding_carry                   # funding carry cripto -> results/funding_carry.md
+python -m research.recovery                         # controbilanciare -> results/recovery.md
 
 # verdetto su un TUO backtest (CSV con colonna profitto + data di chiusura)
 python -m validation.analyze --csv i_miei_trade.csv --trials 200 --cost-per-trade 0.3
