@@ -67,6 +67,25 @@ backtest ed esperimenti su dati reali (oro e cripto, archivio pubblico di Binanc
     (long spot + short perpetual) rendeva il 13–27% l'anno nel 2020–2021, ma solo l'1–2%
     nel 2025–2026.
 
+11. **Target piccolo con +1 $ netto: quasi tutte le operazioni vincono, ma il conto perde.**
+    Test tick per tick sull'oro (41,9 milioni di scambi, settembre–novembre 2026). Il target
+    è pari ai costi reali (0,20 $/oz) più 1 $ netto. Combinazioni provate: 0,01, 0,10 e 1
+    lotto; stop da nessuno a 20 $/oz; tre modi d'ingresso (ogni ora, buy + sell insieme, una
+    dopo l'altra).
+    - **Senza stop** il 99–99,7% delle operazioni chiude a +1 $ e lo storico mostra solo
+      vincite. Con 0,10 lotti: 1.488 operazioni chiuse, tutte in profitto, saldo +1.488 $.
+      Intanto le 6 operazioni rimaste aperte valgono −22.546 $, quindi l'equity è a
+      −21.058 $ (minimo −33.417 $). Sull'anno intero una sola operazione da 0,10 lotti
+      arriva a −11.641 $.
+    - **Con lo stop** la percentuale di vincite scende a quella di una moneta,
+      stop / (stop + target), e il conto perde ogni mese circa i costi pagati. Con 0,10
+      lotti e stop a 5 $: −1.139, −1.722 e −1.903 $ al mese.
+    - **Target vicino e stop lontano perdono anche prima dei costi.** Quando l'oro parte in
+      una direzione, le operazioni contro restano aperte fino allo stop.
+    - **Più operazioni fai, più perdi.** Lo scalping continuo con 0,10 lotti e stop a 5 $
+      fa 84.812 operazioni in 3 mesi e perde 317.969 $.
+    - Con le regole di una prop, nessuna delle 1.548 challenge simulate passa.
+
 Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 [`results/trend_carry.md`](results/trend_carry.md),
 [`results/funding_carry.md`](results/funding_carry.md),
@@ -74,7 +93,10 @@ Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 [`results/gold_intraday.md`](results/gold_intraday.md),
 [`results/trend_portfolio_ea_logic.md`](results/trend_portfolio_ea_logic.md),
 [`results/gold_experiments.md`](results/gold_experiments.md),
-[`results/trend_following.md`](results/trend_following.md).
+[`results/trend_following.md`](results/trend_following.md),
+[`results/hybrid_risk.md`](results/hybrid_risk.md),
+[`results/news_straddle.md`](results/news_straddle.md),
+[`results/small_tp.md`](results/small_tp.md).
 
 ![passaggio vs edge](results/propsim_pass_vs_edge.png)
 
@@ -84,18 +106,18 @@ Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 |---|---|
 | `propsim/` | Simulatore Monte Carlo di challenge e conti finanziati, a singoli trade o con i rendimenti giornalieri di una strategia (`portfolio.py`). Gestisce floor statico, trailing di fine giornata o intraday (con MFE dei trade), perdita giornaliera, giorni minimi, consistenza, payout, split, fee, abbonamenti e attivazione. È verificato contro i risultati teorici. |
 | `validation/` | Dice se un backtest prova qualcosa: PSR, **Deflated Sharpe** (corregge per il numero di varianti provate), track record minimo, PBO/CSCV, bootstrap a blocchi e drawdown Monte Carlo. Include un lettore di CSV e degli export "Deals/Affari" di MT5. `oos_monitor` traccia le rette PROMUOVI/FERMA del test sequenziale (SPRT) per il periodo dopo il sigillo. |
-| `research/` | Esperimenti sull'oro (ingressi casuali, regimi, progressione dei lotti, ipotesi intraday), trend following giornaliero e la versione Python di riferimento della logica dell'EA (`trend_portfolio.py`). |
+| `research/` | Esperimenti sull'oro (ingressi casuali, regimi, progressione dei lotti, ipotesi intraday), trend following giornaliero, straddle sulle notizie, target piccolo tick per tick (`small_tp.py`) e la versione Python di riferimento della logica dell'EA (`trend_portfolio.py`). |
 | `mt5/` | **EA per MetaTrader 5** `TrendPortfolio_PropGuard.mq5`: portafoglio trend following multi-strumento con volatilità obiettivo e protezione delle regole prop. Guida in italiano in [`mt5/LEGGIMI.md`](mt5/LEGGIMI.md). In `mt5/tools/` ci sono il controllo di sintassi con g++ e un mini-simulatore che esegue la logica dell'EA e la confronta con Python. |
-| `data/` | Downloader dell'archivio pubblico Binance (`data.binance.vision`). I dati scaricati non vengono versionati. |
+| `data/` | Downloader dell'archivio pubblico Binance (`data.binance.vision`): candele, funding e tick (scambi aggregati). I dati scaricati non vengono versionati. |
 | `results/` | Tabelle e grafici generati. |
-| `tests/` | 21 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); l'EA ha la stessa logica della versione Python e le protezioni funzionano. |
+| `tests/` | 28 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); l'EA ha la stessa logica della versione Python e le protezioni funzionano. |
 
 ## Uso
 
 ```bash
 cd trading-research
 pip install -r requirements.txt
-python -m pytest                                   # 21 test
+python -m pytest                                   # 28 test
 
 # dati (oro: PAXG e XAUUSDT perpetual; cripto giornaliere)
 python -m data.binance --market um   --symbol XAUUSDT  --interval 1m --start 2025-12 --end 2026-10

@@ -164,6 +164,75 @@ def load_funding(symbol: str) -> pd.Series:
     return s[~s.index.duplicated(keep="first")].sort_index()
 
 
+def download_aggtrades(market: str, symbol: str, start: str, end: str, verbose: bool = True) -> list[Path]:
+    """Scambi aggregati mensili (tick): prezzo, quantita', ora e lato di ogni esecuzione."""
+    out_dir = RAW_DIR / market / symbol / "aggTrades"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    saved = []
+    for month in _month_range(start, end):
+        fname = f"{symbol}-aggTrades-{month}.zip"
+        dest = out_dir / fname
+        if dest.exists() and dest.stat().st_size > 0:
+            saved.append(dest)
+            continue
+        url = f"{BASE}/{_market_path(market)}/monthly/aggTrades/{symbol}/{fname}"
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(url, timeout=900) as resp:
+                    dest.write_bytes(resp.read())
+                saved.append(dest)
+                if verbose:
+                    print(f"ok  {fname} ({dest.stat().st_size / 1e6:.0f} MB)")
+                break
+            except urllib.error.HTTPError as exc:
+                if exc.code == 404:
+                    if verbose:
+                        print(f"--  {fname} non disponibile")
+                    break
+                time.sleep(2 ** attempt)
+            except (urllib.error.URLError, TimeoutError, ConnectionError):
+                time.sleep(2 ** attempt)
+    return saved
+
+
+def _read_aggtrades_zip(path: Path) -> dict[str, np.ndarray]:
+    cache = path.with_suffix(".npz")
+    if cache.exists() and cache.stat().st_mtime >= path.stat().st_mtime:
+        with np.load(cache) as z:
+            return {k: z[k] for k in ("t", "price", "sell")}
+    with zipfile.ZipFile(path) as zf:
+        with zf.open(zf.namelist()[0]) as fh:
+            first = fh.readline().decode("utf-8", errors="ignore")
+        header = 0 if first.startswith("agg_trade_id") else None
+        with zf.open(zf.namelist()[0]) as fh:
+            df = pd.read_csv(fh, header=header, usecols=[1, 5, 6],
+                             names=None if header == 0 else ["a", "price", "q", "f", "l", "transact_time", "is_buyer_maker"])
+    df.columns = ["price", "t", "sell"]
+    t = df["t"].to_numpy(np.int64)
+    t = np.where(t > 10**14, t // 1000, t)                  # microsecondi -> millisecondi
+    sell = df["sell"].astype(str).str.lower().eq("true").to_numpy()
+    out = {"t": t, "price": df["price"].to_numpy(np.float64), "sell": sell}
+    np.savez(cache, **out)
+    return out
+
+
+def load_aggtrades(market: str, symbol: str) -> dict[str, np.ndarray]:
+    """Tutti i tick scaricati, in ordine di tempo.
+
+    Restituisce array numpy: t (millisecondi UTC), price, sell (True se l'aggressore ha venduto,
+    cioe' lo scambio e' avvenuto al bid; False se ha comprato, cioe' all'ask). La prima lettura
+    di ogni mese crea una cache .npz accanto allo zip.
+    """
+    folder = RAW_DIR / market / symbol / "aggTrades"
+    files = sorted(folder.glob(f"{symbol}-aggTrades-*.zip"))
+    if not files:
+        raise FileNotFoundError(f"nessun file in {folder}: esegui prima download_aggtrades")
+    parts = [_read_aggtrades_zip(f) for f in files]
+    out = {k: np.concatenate([p[k] for p in parts]) for k in ("t", "price", "sell")}
+    order = np.argsort(out["t"], kind="stable")
+    return {k: v[order] for k, v in out.items()}
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--market", default="spot", choices=["spot", "um", "cm"])
