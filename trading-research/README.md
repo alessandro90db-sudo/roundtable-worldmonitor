@@ -72,6 +72,13 @@ backtest ed esperimenti su dati reali (oro e cripto, archivio pubblico di Binanc
     è pari ai costi reali (0,20 $/oz) più 1 $ netto. Combinazioni provate: 0,01, 0,10 e 1
     lotto; stop da nessuno a 20 $/oz; tre modi d'ingresso (ogni ora, buy + sell insieme, una
     dopo l'altra).
+    - **Target fisso a 12 pip (1,20 $ di prezzo).** Con 0,01 lotti sono 0,20 $ di costi e 1 $
+      netto; con 0,10 lotti 2 $ di costi e 10 $ netti. Un'operazione ogni ora, nessuno stop:
+      1.479 operazioni chiuse, tutte in profitto (+1.479 $ con 0,01 lotti). Altre 15 non si
+      sono mai chiuse e al 30 novembre valgono −6.381 $. Equity finale −4.902 $, momento
+      peggiore −8.251 $; con 0,10 lotti tutto per 10. Un conto da 1.000 $ con 0,01 lotti (o
+      da 10.000 $ con 0,10) si azzera il 23 ottobre
+      ([grafico](results/small_tp_metodo.png)).
     - **Senza stop** il 99–99,7% delle operazioni chiude a +1 $ e lo storico mostra solo
       vincite. Con 0,10 lotti: 1.488 operazioni chiuse, tutte in profitto, saldo +1.488 $.
       Intanto le 6 operazioni rimaste aperte valgono −22.546 $, quindi l'equity è a

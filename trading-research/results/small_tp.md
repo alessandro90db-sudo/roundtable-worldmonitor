@@ -6,7 +6,41 @@ Costo del broker 0,20 $/oz andata e ritorno. Target = costo + 1 $ netto: 1,20 $/
 
 **Lordo medio** = risultato medio prima dei costi del broker (dentro c'e' solo lo slittamento degli stop). **Vincite teoriche** = la percentuale che darebbe il lancio di una moneta: stop / (stop + target).
 
-## Risultati delle operazioni
+## Il metodo con target fisso: 1,20 $ di prezzo, guadagno che cresce con i lotti
+
+Target = costi di 0,01 lotti (0,20 $) + 1 $ = 1,20 $ dal prezzo d'ingresso, uguale per ogni lotto: +1 $ con 0,01 lotti, +2 $ con 0,02, +10 $ con 0,10. Un'operazione ogni ora, direzione casuale, nessuno stop. Con lotti diversi tutti gli importi si moltiplicano, guadagni e perdite insieme.
+
+| Lotti | Operazioni chiuse | Di cui in perdita | Guadagno delle chiuse | Operazioni mai chiuse | Valore delle mai chiuse al 30 novembre | Equity finale | Momento peggiore |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 0,01 lotti | 1.479 | 0 | +1.479 $ | 15 | -6.381 $ | -4.902 $ | -8.251 $ |
+| 0,02 lotti | 1.479 | 0 | +2.958 $ | 15 | -12.762 $ | -9.804 $ | -16.502 $ |
+| 0,10 lotti | 1.479 | 0 | +14.790 $ | 15 | -63.811 $ | -49.021 $ | -82.509 $ |
+
+![Saldo ed equity con il target fisso](small_tp_metodo.png)
+
+Le operazioni mai chiuse (prezzi di Binance: quelli di un broker CFD possono differire di qualche dollaro, ma il movimento e' lo stesso). Il **prezzo migliore** e' il piu' alto toccato dopo l'ingresso fino al 30 novembre (per i sell il piu' basso); l'ultimo prezzo e' 3.626,34 $.
+
+| Aperta (ora italiana) | Tipo | Ingresso | Target | Prezzo migliore dopo l'ingresso | Risultato al 30 novembre (0,01 lotti) |
+|---|---|---:|---:|---:|---:|
+| 10/09/2026 09:00 | buy | 4.429,07 | 4.430,27 | 4.429,24 | -803 $ |
+| 18/09/2026 20:00 | buy | 4.398,26 | 4.399,46 | 4.398,87 | -772 $ |
+| 28/09/2026 00:00 | buy | 4.283,93 | 4.285,13 | 4.284,49 | -658 $ |
+| 12/10/2026 06:00 | buy | 4.207,80 | 4.209,00 | 4.208,66 | -582 $ |
+| 19/10/2026 16:00 | buy | 4.162,01 | 4.163,21 | 4.162,64 | -536 $ |
+| 10/11/2026 11:00 | buy | 4.095,35 | 4.096,55 | 4.096,35 | -469 $ |
+| 11/11/2026 10:00 | buy | 4.065,99 | 4.067,19 | 4.066,51 | -440 $ |
+| 11/11/2026 15:00 | buy | 4.044,71 | 4.045,91 | 4.044,91 | -419 $ |
+| 12/11/2026 05:00 | buy | 3.990,51 | 3.991,71 | 3.990,80 | -364 $ |
+| 16/11/2026 01:00 | buy | 3.904,01 | 3.905,21 | 3.904,01 | -278 $ |
+| 17/11/2026 17:00 | buy | 3.881,82 | 3.883,02 | 3.881,81 | -256 $ |
+| 17/11/2026 19:00 | buy | 3.869,69 | 3.870,89 | 3.870,39 | -244 $ |
+| 18/11/2026 00:00 | buy | 3.862,35 | 3.863,55 | 3.863,51 | -236 $ |
+| 18/11/2026 03:00 | buy | 3.816,36 | 3.817,56 | 3.816,89 | -190 $ |
+| 19/11/2026 03:00 | buy | 3.761,36 | 3.762,56 | 3.761,23 | -135 $ |
+
+## Risultati delle operazioni (guadagno fisso di 1 $ per operazione)
+
+Qui il guadagno netto resta 1 $ per ogni lotto, quindi il target in prezzo cambia con i lotti. Le righe "0,01 lotti" sono il metodo con target fisso a 1,20 $ (sopra): con lotti piu' grandi basta moltiplicare i loro importi.
 
 | Ingressi | Lotti | Stop | Operazioni | Al target (+1 $) | Vincite teoriche | Allo stop | Ancora aperte | Lordo medio | Netto medio | Netto totale | Peggiore operazione | Minimo del conto |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|

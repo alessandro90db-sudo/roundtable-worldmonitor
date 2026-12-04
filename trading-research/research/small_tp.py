@@ -380,6 +380,99 @@ def personal_account(mk: dict, mode: str, S: float, lname: str, lots: float) -> 
     return rows
 
 
+def fixed_target_method(mk: dict) -> tuple[list[dict], dict]:
+    """Metodo con target fisso in prezzo: costi di 0,01 lotti (0,20 $) + 1 $ = 1,20 $ dal prezzo
+    d'ingresso, per qualsiasi lotto. Il guadagno cresce con i lotti: 1 $ con 0,01, 2 $ con 0,02,
+    10 $ con 0,10; anche le perdite crescono allo stesso modo. Un'operazione ogni ora, nessuno stop.
+
+    Ritorna le operazioni rimaste aperte (con il prezzo migliore toccato dopo l'ingresso) e le
+    curve di saldo ed equity con 0,01 lotti."""
+    T = COST + NET
+    tr = simulate(mk, "ogni ora", T, 0.0)
+    bal, eq = equity_curve(mk["grid"], mk["mark_bid"], mk["mark_ask"], tr["et"], tr["ep"], tr["xt"],
+                           tr["st"], tr["gr"], tr["dirs"], COST, 1.0, 0)
+    last = float(mk["bp"][mk["b_end"]])
+    stuck = []
+    for i in np.flatnonzero(tr["st"] == 0):
+        d = tr["dirs"][i]
+        j = int(np.searchsorted(mk["bt"], tr["et"][i] + 1))
+        seg = mk["bp"][j:][mk["bo"][j:]]
+        stuck.append({"t": int(tr["et"][i]), "tipo": "buy" if d > 0 else "sell", "ingresso": float(tr["ep"][i]),
+                      "target": float(tr["ep"][i] + d * T),
+                      "migliore": float(seg.max() if d > 0 else seg.min()),
+                      "risultato": float(d * (last - tr["ep"][i]) - COST)})
+    closed = tr["st"] == 1
+    info = {"T": T, "operazioni": int(tr["st"].size), "chiuse": int(closed.sum()),
+            "chiuse_in_perdita": int((tr["st"] == 2).sum()), "guadagno_chiuse": float(((tr["gr"][closed] - COST)).sum()),
+            "perdita_aperte": float(sum(s["risultato"] for s in stuck)), "equity_finale": float(eq[-1]),
+            "minimo": float(eq.min()), "t_minimo": int(mk["grid"][int(np.argmin(eq))]), "ultimo_prezzo": last}
+    return stuck, {"saldo": bal, "equity": eq, **info}
+
+
+def plot_fixed_target(mk: dict, curves: dict, stuck: list[dict], path: Path) -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import FuncFormatter
+
+    blue, orange, ink, ink2, grid_c, context = "#257de0", "#f47230", "#191919", "#666666", "#e6e6e6", "#8c8c8c"
+    mesi = {9: "set", 10: "ott", 11: "nov", 12: "dic"}
+    step = 60
+    t = pd.to_datetime(mk["grid"][::step], unit="ms", utc=True).tz_convert("Europe/Rome").tz_localize(None)
+    bal, eq, price = curves["saldo"][::step], curves["equity"][::step], mk["mark_bid"][::step]
+    thousands = FuncFormatter(lambda v, _: f"{v:+,.0f}".replace(",", ".") if v else "0")
+    plain = FuncFormatter(lambda v, _: f"{v:,.0f}".replace(",", "."))
+
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 8.2), sharex=True,
+                                   gridspec_kw={"height_ratios": [3, 2], "hspace": 0.32})
+    fig.patch.set_facecolor("white")
+    for ax in (ax1, ax2):
+        ax.set_facecolor("white")
+        ax.grid(axis="y", color=grid_c, linewidth=0.8)
+        ax.tick_params(colors=ink2, labelsize=9, length=0)
+        for side in ("top", "right", "left"):
+            ax.spines[side].set_visible(False)
+        ax.spines["bottom"].set_color("#bdbdbd")
+
+    ax1.axhline(0, color="#9e9e9e", linewidth=1)
+    ax1.plot(t, bal, color=blue, linewidth=2, label="Saldo: solo le operazioni chiuse (tutte in profitto)")
+    ax1.plot(t, eq, color=orange, linewidth=2, label="Equity: quanto vale davvero il conto")
+    ax1.yaxis.set_major_formatter(thousands)
+    ax1.set_title("Il conto in dollari (0,01 lotti; con 0,10 lotti moltiplica per 10)", loc="left",
+                  fontsize=10.5, color=ink, pad=8)
+    ax1.set_ylim(min(curves["minimo"] * 1.12, -1000), max(curves["guadagno_chiuse"] * 1.35, 1000))
+    end = t[-1]
+    ax1.annotate(f"Saldo {_n(curves['guadagno_chiuse'])} \\$", (end, bal[-1]),
+                 xytext=(6, 4), textcoords="offset points", fontsize=9.5, color=ink, va="bottom")
+    ax1.annotate(f"Equity {_n(curves['equity_finale'])} \\$", (end, eq[-1]),
+                 xytext=(6, 0), textcoords="offset points", fontsize=9.5, color=ink, va="center")
+    tmin = pd.to_datetime(curves["t_minimo"], unit="ms", utc=True).tz_convert("Europe/Rome").tz_localize(None)
+    ax1.annotate(f"momento peggiore: {_n(curves['minimo'])} \\$", (tmin, curves["minimo"]),
+                 xytext=(-14, 0), textcoords="offset points", fontsize=9, color=ink, va="center", ha="right")
+    ax1.legend(loc="center left", frameon=False, fontsize=9, labelcolor=ink)
+
+    ax2.plot(t, price, color=context, linewidth=1.6, label="Prezzo dell'oro (\\$/oncia)")
+    st_t = pd.to_datetime([s["t"] for s in stuck], unit="ms", utc=True).tz_convert("Europe/Rome").tz_localize(None)
+    ax2.scatter(st_t, [s["ingresso"] for s in stuck], s=46, marker="^", color=ink, edgecolors="white",
+                linewidths=1.2, zorder=3, label=f"Le {len(stuck)} operazioni mai chiuse (buy, target +1,20 \\$)")
+    ax2.yaxis.set_major_formatter(plain)
+    ax2.set_title("Il prezzo dell'oro: dopo questi ingressi non è più salito di 1,20 \\$", loc="left",
+                  fontsize=10.5, color=ink, pad=8)
+    ax2.legend(loc="lower left", frameon=False, fontsize=9, labelcolor=ink)
+    ticks = pd.date_range(t[0].normalize(), t[-1], freq="SMS")
+    ax2.set_xticks(ticks)
+    ax2.set_xticklabels([f"{d.day} {mesi.get(d.month, d.month)}" for d in ticks])
+    ax2.set_xlim(t[0], t[-1] + pd.Timedelta(days=12))
+
+    fig.suptitle("Target fisso a 1,20 \\$ (0,20 di costi + 1 \\$ di guadagno), un'operazione ogni ora, nessuno stop",
+                 x=0.06, y=0.985, ha="left", fontsize=11.5, color=ink, fontweight="bold")
+    fig.text(0.06, 0.948, f"Oro, settembre-novembre 2026, tick per tick. {_n(curves['chiuse'], 0, False)} operazioni "
+             f"chiuse, tutte in profitto; {len(stuck)} mai chiuse.", ha="left", fontsize=9.5, color=ink2)
+    fig.subplots_adjust(left=0.1, right=0.86, top=0.885, bottom=0.06)
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
 def main() -> None:
     RESULTS.mkdir(exist_ok=True)
     mk = load_market()
@@ -405,6 +498,32 @@ def main() -> None:
             sens.append({"costo": cost, "T": T, "S": S, **s})
     personal = [r for mode, S in PERSONAL for lname, lots in LOTS for r in personal_account(mk, mode, S, lname, lots)]
     year, y0, y1, ylo, yhi = full_year_no_stop()
+    stuck, curves = fixed_target_method(mk)
+    plot_fixed_target(mk, curves, stuck, RESULTS / "small_tp_metodo.png")
+    method = ["## Il metodo con target fisso: 1,20 $ di prezzo, guadagno che cresce con i lotti", "",
+              "Target = costi di 0,01 lotti (0,20 $) + 1 $ = 1,20 $ dal prezzo d'ingresso, uguale per ogni lotto: "
+              "+1 $ con 0,01 lotti, +2 $ con 0,02, +10 $ con 0,10. Un'operazione ogni ora, direzione casuale, "
+              "nessuno stop. Con lotti diversi tutti gli importi si moltiplicano, guadagni e perdite insieme.", "",
+              "| Lotti | Operazioni chiuse | Di cui in perdita | Guadagno delle chiuse | Operazioni mai chiuse "
+              "| Valore delle mai chiuse al 30 novembre | Equity finale | Momento peggiore |",
+              "|---|---:|---:|---:|---:|---:|---:|---:|"]
+    for lname, k in (("0,01 lotti", 1), ("0,02 lotti", 2), ("0,10 lotti", 10)):
+        method.append(f"| {lname} | {_n(curves['chiuse'], 0, False)} | {curves['chiuse_in_perdita']} | "
+                      f"{_n(curves['guadagno_chiuse'] * k)} $ | {len(stuck)} | {_n(curves['perdita_aperte'] * k)} $ | "
+                      f"{_n(curves['equity_finale'] * k)} $ | {_n(curves['minimo'] * k)} $ |")
+    method += ["", "![Saldo ed equity con il target fisso](small_tp_metodo.png)", "",
+               "Le operazioni mai chiuse (prezzi di Binance: quelli di un broker CFD possono differire di qualche "
+               "dollaro, ma il movimento e' lo stesso). Il **prezzo migliore** e' il piu' alto toccato dopo "
+               f"l'ingresso fino al 30 novembre (per i sell il piu' basso); l'ultimo prezzo e' "
+               f"{_n(curves['ultimo_prezzo'], 2, False)} $.", "",
+               "| Aperta (ora italiana) | Tipo | Ingresso | Target | Prezzo migliore dopo l'ingresso "
+               "| Risultato al 30 novembre (0,01 lotti) |",
+               "|---|---|---:|---:|---:|---:|"]
+    for s_ in stuck:
+        when = pd.to_datetime(s_["t"], unit="ms", utc=True).tz_convert("Europe/Rome").strftime("%d/%m/%Y %H:%M")
+        method.append(f"| {when} | {s_['tipo']} | {_n(s_['ingresso'], 2, False)} | {_n(s_['target'], 2, False)} | "
+                      f"{_n(s_['migliore'], 2, False)} | {_n(s_['risultato'])} $ |")
+    method.append("")
 
     md = ["# Target piccolo con +1 $ netto per operazione: test tick per tick con costi reali (oro)", "",
           "Regole complete nel docstring di `research/small_tp.py`. Dati: XAUUSDT perpetual di Binance, "
@@ -416,8 +535,11 @@ def main() -> None:
           "Importi in dollari per operazione, alla dimensione indicata.", "",
           "**Lordo medio** = risultato medio prima dei costi del broker (dentro c'e' solo lo slittamento degli "
           "stop). **Vincite teoriche** = la percentuale che darebbe il lancio di una moneta: "
-          "stop / (stop + target).", "",
-          "## Risultati delle operazioni", "",
+          "stop / (stop + target).", "", *method,
+          "## Risultati delle operazioni (guadagno fisso di 1 $ per operazione)", "",
+          "Qui il guadagno netto resta 1 $ per ogni lotto, quindi il target in prezzo cambia con i lotti. "
+          "Le righe \"0,01 lotti\" sono il metodo con target fisso a 1,20 $ (sopra): con lotti piu' grandi basta "
+          "moltiplicare i loro importi.", "",
           "| Ingressi | Lotti | Stop | Operazioni | Al target (+1 $) | Vincite teoriche | Allo stop | Ancora aperte "
           "| Lordo medio | Netto medio | Netto totale | Peggiore operazione | Minimo del conto |",
           "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
