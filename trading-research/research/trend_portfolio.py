@@ -93,13 +93,29 @@ def target_weights_row(sig: np.ndarray, rets_window: np.ndarray, p: Params,
     return w
 
 
+def _apply_caps(w: np.ndarray, p: Params) -> np.ndarray:
+    w = np.clip(w, -p.max_weight, p.max_weight)
+    gross = np.abs(w).sum()
+    return w * (p.max_gross / gross) if gross > p.max_gross else w
+
+
+def _ex_ante_vol(w: np.ndarray, rets_window: np.ndarray, p: Params) -> float:
+    r = np.where(np.isfinite(rets_window), rets_window, 0.0)
+    cov = np.atleast_2d(np.cov(r, rowvar=False, ddof=1)) * p.annualization
+    return float(np.sqrt(max(w @ cov @ w, 0.0)))
+
+
 def backtest(closes: pd.DataFrame, p: Params, cost: float = 0.0005, carry: pd.DataFrame | None = None,
-             income: pd.DataFrame | None = None) -> tuple[pd.Series, pd.DataFrame]:
+             income: pd.DataFrame | None = None, risk_mult: pd.DataFrame | None = None,
+             mult_mode: str = "extra") -> tuple[pd.Series, pd.DataFrame]:
     """Rendimenti giornalieri del portafoglio con un giorno di ritardo e soglia di ribilanciamento.
 
     cost: costo per unita' di nozionale scambiato (0,05% ~ spread+commissioni CFD su indici/oro).
     carry: carry annuo stimato per strumento e giorno (noto a fine giornata), per il segnale.
     income: incasso/costo giornaliero per unita' di peso long (swap, funding), sommato al P&L.
+    risk_mult: moltiplicatore di rischio per strumento e giorno (es. 1,25 = +25% di rischio).
+    mult_mode: "extra" = il rischio in piu' si aggiunge (la volatilita' totale sale);
+               "realloc" = si sposta rischio verso quegli strumenti a volatilita' totale invariata.
     """
     logr = np.log(closes / closes.shift(1))
     sig = signals(closes, p)
@@ -113,14 +129,21 @@ def backtest(closes: pd.DataFrame, p: Params, cost: float = 0.0005, carry: pd.Da
     start = max(p.lookbacks) + p.vol_days + 2
     cr = carry.reindex(closes.index).to_numpy() if carry is not None else None
     inc = income.reindex(closes.index).fillna(0.0).to_numpy() if income is not None else None
+    rm = risk_mult.reindex(closes.index).fillna(1.0)[closes.columns].to_numpy() if risk_mult is not None else None
     for t in range(start, t_n):
         # rendimento di oggi con i pesi decisi ieri (piu' swap/funding incassati o pagati)
         port[t] = float(held @ simple[t])
         if inc is not None:
             port[t] += float(held @ inc[t])
         # decisione a fine giornata (eseguita il giorno dopo)
-        tgt = target_weights_row(sg[t], lr[t - p.vol_days + 1: t + 1], p,
-                                 carry=cr[t] if cr is not None else None)
+        window = lr[t - p.vol_days + 1: t + 1]
+        tgt = target_weights_row(sg[t], window, p, carry=cr[t] if cr is not None else None)
+        if rm is not None and np.any(tgt):
+            tilted = tgt * rm[t]
+            if mult_mode == "realloc":
+                v0, v1 = _ex_ante_vol(tgt, window, p), _ex_ante_vol(tilted, window, p)
+                tilted = tilted * (v0 / v1) if v1 > 0 else tilted
+            tgt = _apply_caps(tilted, p)
         change = np.abs(tgt - held) > p.rebalance_threshold * np.maximum(np.abs(tgt), 1e-12)
         change |= (tgt == 0) & (held != 0)
         new = np.where(change, tgt, held)
@@ -196,6 +219,83 @@ def carry_experiment() -> str:
     return text
 
 
+def hybrid_experiment() -> str:
+    """Idea "ibrida": piu' rischio dove il carry o il guadagno recente sono piu' alti.
+
+    Universo: 8 cripto con perpetual + PAXG (stessi dati di carry_experiment). Varianti:
+      - base al 8% di volatilita' e base con rischio uniforme a 10% / 13%;
+      - A: meta' con carry piu' alto x1,25 (+2 punti) o x1,625 (+5 punti), oppure stesso
+        rischio totale ma spostato su di loro ("realloc");
+      - B: come A ma scegliendo la meta' con il guadagno del trend piu' alto negli ultimi 365
+        giorni (solo dati passati).
+    """
+    from data.binance import load_funding, load_klines
+    from propsim.portfolio import simulate
+    from propsim.rules import CFD_2STEP_100K
+
+    coins = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "LTCUSDT", "ADAUSDT", "DOGEUSDT"]
+    closes = pd.DataFrame({s: load_klines("spot", s, "1d")["close"] for s in coins + ["PAXGUSDT"]}).sort_index()
+    closes.index = closes.index.normalize()
+    fund = pd.DataFrame({s: load_funding(s) for s in coins})
+    daily_f = fund.groupby(fund.index.floor("D")).sum().reindex(closes.index)
+    daily_f["PAXGUSDT"] = 0.0
+    daily_f = daily_f[closes.columns]
+    income = -daily_f.fillna(0.0)
+    carry = -(daily_f.rolling(30, min_periods=20).mean() * 365)
+
+    def top_half(score: pd.DataFrame, mult: float) -> pd.DataFrame:
+        med = score.median(axis=1)
+        return pd.DataFrame(np.where(score.gt(med, axis=0), mult, 1.0), index=score.index, columns=score.columns)
+
+    base_p = Params(allow_short=True, target_vol=0.08, annualization=365)
+    base_r, base_w = backtest(closes, base_p, cost=0.0006, income=income)
+    simple = closes.pct_change(fill_method=None).fillna(0.0).reindex(base_w.index)
+    contrib = base_w.shift(1).fillna(0.0) * (simple + income.reindex(base_w.index).fillna(0.0))
+    perf = contrib.rolling(365, min_periods=200).sum().reindex(closes.index)
+
+    variants = {"Base: rischio 8% su tutti": dict(p=base_p)}
+    for vol, lab in ((0.10, "+2"), (0.13, "+5")):
+        variants[f"Rischio {lab} punti su TUTTI ({int(vol * 100)}%)"] = dict(
+            p=Params(allow_short=True, target_vol=vol, annualization=365))
+    for key, score in (("A carry alto", carry), ("B guadagno recente alto", perf)):
+        variants[f"{key}: +2 punti solo su di loro"] = dict(p=base_p, rm=top_half(score, 1.25), mode="extra")
+        variants[f"{key}: +5 punti solo su di loro"] = dict(p=base_p, rm=top_half(score, 1.625), mode="extra")
+        variants[f"{key}: rischio spostato su di loro (totale invariato)"] = dict(
+            p=base_p, rm=top_half(score, 1.625), mode="realloc")
+
+    rows = []
+    for name, cfg in variants.items():
+        if name.startswith("Base"):
+            r = base_r
+        else:
+            r, _ = backtest(closes, cfg["p"], cost=0.0006, income=income, risk_mult=cfg.get("rm"),
+                            mult_mode=cfg.get("mode", "extra"))
+        r = r[r.index >= pd.Timestamp("2020-06-01", tz="UTC")]
+        m = metrics(r, n_trials=len(variants))
+        vol = r.std() * math.sqrt(365)
+        prop = simulate(r.to_numpy(), CFD_2STEP_100K, target_vol=vol, n=6000)
+        rows.append((name, m, prop))
+        print(name, round(m["Sharpe"], 2), round(m["MaxDD"], 3), round(prop["p_finanziato"], 3))
+
+    def pct(x):
+        return f"{100 * x:.1f}%"
+
+    md = ["# Idea ibrida: piu' rischio dove il carry o il guadagno sono piu' alti", "",
+          "8 cripto con perpetual + PAXG, giugno 2020 -> ottobre 2026, trend following long/short, costi 0,06%, "
+          "funding incluso nel P&L. 'Meta' alta' = sopra la mediana del giorno. Prop: 2-step 100k simulata con i "
+          f"rendimenti di ogni variante al suo livello di rischio. DSR con {len(variants)} varianti provate.", "",
+          "| Variante | Rendimento annuo | Volatilita' | Sharpe | Max DD | Mesi positivi | DSR | "
+          "P(finanziato) | Mesi mediani | Netto per tentativo |",
+          "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    for name, m, prop in rows:
+        md.append(f"| {name} | {pct(m['CAGR'])} | {pct(m['Vol'])} | {m['Sharpe']:.2f} | {pct(m['MaxDD'])} | "
+                  f"{pct(m['Mesi positivi'])} | {pct(m['DSR'])} | {pct(prop['p_finanziato'])} | "
+                  f"{prop['mesi_mediani_al_finanziato']:.1f} | {prop['netto_medio']:,.0f} $ |".replace(",", "."))
+    text = "\n".join(md)
+    (RESULTS / "hybrid_risk.md").write_text(text, encoding="utf-8")
+    return text
+
+
 def main() -> None:
     from research.trend_following import load_closes
 
@@ -250,6 +350,7 @@ def main() -> None:
     (RESULTS / "trend_portfolio_ea_logic.md").write_text("\n".join(md), encoding="utf-8")
     print("\n".join(md))
     print(carry_experiment())
+    print(hybrid_experiment())
 
 
 if __name__ == "__main__":
