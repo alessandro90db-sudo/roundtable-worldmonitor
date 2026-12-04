@@ -65,8 +65,11 @@ double SymbolInfoDouble(const string& s, ENUM_SYMBOL_INFO_DOUBLE p) {
     case SYMBOL_TRADE_TICK_SIZE: return 1.0; case SYMBOL_POINT: return 0.01; case SYMBOL_TRADE_CONTRACT_SIZE: return 1.0;
     case SYMBOL_SWAP_LONG: return R_swaps.count(s) ? R_swaps[s].first : 0.0;
     case SYMBOL_SWAP_SHORT: return R_swaps.count(s) ? R_swaps[s].second : 0.0; default: return 0.0; } }
+static std::map<std::string, int> R_forex;   // 1 = coppia di valute (carry ammesso)
 long SymbolInfoInteger(const string& s, ENUM_SYMBOL_INFO_INTEGER p) {
-  if (p == SYMBOL_SWAP_MODE) return SYMBOL_SWAP_MODE_POINTS; return p == SYMBOL_TRADE_MODE ? SYMBOL_TRADE_MODE_FULL : 2; }
+  if (p == SYMBOL_SWAP_MODE) return SYMBOL_SWAP_MODE_POINTS;
+  if (p == SYMBOL_TRADE_CALC_MODE) return (R_forex.count(s) && R_forex[s]) ? SYMBOL_CALC_MODE_FOREX : SYMBOL_CALC_MODE_CFD;
+  return p == SYMBOL_TRADE_MODE ? SYMBOL_TRADE_MODE_FULL : 2; }
 string SymbolInfoString(const string& s, ENUM_SYMBOL_INFO_STRING p) { return "USD"; }
 int MQLInfoInteger(ENUM_MQL_INFO_INTEGER p) { return 0; }
 bool SymbolInfoTick(const string& s, MqlTick& t) { t.time = R_now; t.bid = t.ask = t.last = CurPrice(s); t.volume = 1; return true; }
@@ -155,7 +158,8 @@ int main(int argc, char** argv) {
     for (auto& n : names) { std::getline(ss, c, ','); R_close[n].push_back(std::atof(c.c_str())); } }
   R_hedge = std::atoi(argv[2]) == 1; int start = std::atoi(argv[3]);
   if (argc > 4) { std::ifstream sw(argv[4]); std::string l2; while (std::getline(sw, l2)) { std::stringstream ss(l2); std::string a, b, c;
-      std::getline(ss, a, ','); std::getline(ss, b, ','); std::getline(ss, c, ','); R_swaps[a] = {std::atof(b.c_str()), std::atof(c.c_str())}; } }
+      std::string e; std::getline(ss, a, ','); std::getline(ss, b, ','); std::getline(ss, c, ','); std::getline(ss, e, ',');
+      R_swaps[a] = {std::atof(b.c_str()), std::atof(c.c_str())}; R_forex[a] = std::atoi(e.c_str()); } }
   R_day = start; R_now = R_dates[R_day] + 300;
   if (OnInit() != INIT_SUCCEEDED) { std::cerr << "init failed" << std::endl; return 1; }
   std::cout << "date,equity,orders,stop_forever,stop_today";
@@ -206,6 +210,8 @@ def load_data() -> pd.DataFrame:
 # swap di prova (punti, long/short) per verificare il carry: segni e intensita' diversi
 SWAPS = {"BTCUSDT": (-400.0, 100.0), "ETHUSDT": (20.0, -60.0), "BNBUSDT": (-5.0, -5.0), "LTCUSDT": (2.0, -4.0),
          "PAXGUSDT": (-30.0, 5.0), "SOLUSDT": (0.0, 0.0), "LINKUSDT": (-1.0, 0.5)}
+# simboli trattati come coppie di valute (carry ammesso con InpCarryForexOnly = true)
+FOREX = {"BTCUSDT", "ETHUSDT", "LTCUSDT", "PAXGUSDT"}
 
 
 def carry_row(closes: pd.DataFrame, d: int) -> np.ndarray:
@@ -224,7 +230,7 @@ def run(exe: Path, closes: pd.DataFrame, workdir: Path, hedging: bool, start: in
     out.insert(0, "t", np.asarray(secs, dtype=np.int64))
     out.to_csv(csv, index=False, header=["t", *closes.columns])
     swaps = workdir / "swaps.csv"
-    swaps.write_text("\n".join(f"{k},{v[0]},{v[1]}" for k, v in SWAPS.items()) + "\n")
+    swaps.write_text("\n".join(f"{k},{v[0]},{v[1]},{int(k in FOREX)}" for k, v in SWAPS.items()) + "\n")
     res = subprocess.run([str(exe), str(csv), "1" if hedging else "0", str(start), str(swaps)],
                          capture_output=True, text=True)
     if res.returncode != 0:
@@ -262,7 +268,9 @@ def main() -> int:
                 for i in range(0, len(res), 37):
                     d = start + i
                     carry = carry_row(closes, d) if carry_w > 0 else None
-                    w_py = target_weights_row(sig[d - 1], logr[d - p.vol_days: d], p, carry=carry)
+                    elig = np.array([s in FOREX for s in closes.columns])
+                    w_py = target_weights_row(sig[d - 1], logr[d - p.vol_days: d], p, carry=carry,
+                                              carry_eligible=elig)
                     w_ea = res.iloc[i][[f"w_{s}" for s in SYMBOLS]].to_numpy(dtype=float)
                     errs.append(np.abs(w_ea - w_py).max())
                 err = float(np.max(errs))

@@ -27,7 +27,7 @@
 //|   con anni negativi possibili. Va provato in demo prima.          |
 //+------------------------------------------------------------------+
 #property copyright "trading-research"
-#property version   "1.10"
+#property version   "1.11"
 #property description "Trend following giornaliero multi-strumento (20/60/120/250 giorni)"
 #property description "+ carry dagli swap, volatilita' obiettivo, tetti di leva e protezione prop."
 
@@ -55,6 +55,7 @@ input group "CARRY (dagli swap del broker)"
 input double InpCarryWeight = 0.3;          // Peso del carry nel segnale (0 = solo trend)
 input double InpCarryScale = 3.0;           // Segnale carry = carry / volatilita' x scala (max +-1)
 input bool   InpCarryInTester = false;      // Usa il carry anche nel tester (usa gli swap ATTUALI, non storici)
+input bool   InpCarryForexOnly = true;      // Carry solo sulle coppie di valute (swap piu' affidabili)
 
 input group "PROTEZIONE PROP"
 input bool   InpUseGuard = true;            // Attiva la protezione
@@ -90,6 +91,8 @@ double   g_cacheW[];
 int      g_cacheKey = -1;
 double   g_lastTrend[];
 double   g_lastCarry[];
+double   g_lastCarryAnnual[];
+bool     g_lastCarryUsed[];
 double   g_carryW = 0.0;
 
 double   g_initial = 0.0;
@@ -188,12 +191,16 @@ bool ParseSymbols()
    ArrayResize(g_failCount, g_nSym);
    ArrayResize(g_lastTrend, g_nSym);
    ArrayResize(g_lastCarry, g_nSym);
+   ArrayResize(g_lastCarryAnnual, g_nSym);
+   ArrayResize(g_lastCarryUsed, g_nSym);
    for(int j = 0; j < g_nSym; j++)
    {
       g_lastRebalanceKey[j] = -1;
       g_failCount[j] = 0;
       g_lastTrend[j] = 0.0;
       g_lastCarry[j] = 0.0;
+      g_lastCarryAnnual[j] = 0.0;
+      g_lastCarryUsed[j] = false;
    }
    return g_nSym > 0;
 }
@@ -412,12 +419,15 @@ bool MarketOpen(const string sym)
    return (TimeCurrent() - tick.time) < 600;   // quotazioni degli ultimi 10 minuti
 }
 
-// Valore nella valuta del conto di 1 lotto (nozionale)
+// Valore nella valuta del conto di 1 lotto (nozionale).
+// Se il simbolo non ha ancora quotazioni usa l'ultima chiusura giornaliera.
 double NotionalPerLot(const string sym)
 {
    double tickValue = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_VALUE);
    double tickSize  = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_SIZE);
    double price     = SymbolInfoDouble(sym, SYMBOL_BID);
+   if(price <= 0.0)
+      price = iClose(sym, PERIOD_D1, 1);
    if(tickValue <= 0.0 || tickSize <= 0.0 || price <= 0.0)
       return 0.0;
    return price * tickValue / tickSize;
@@ -483,6 +493,17 @@ double SwapYield(const string sym, int dir)
 double CarryAnnual(const string sym)
 {
    return (SwapYield(sym, 1) - SwapYield(sym, -1)) / 2.0;
+}
+
+// Il carry si usa solo dove gli swap riflettono davvero i tassi: le coppie di valute.
+// Sugli indici e sulle materie prime gli swap delle prop includono ricarichi e dividendi
+// in modo non uniforme (es. lo short che paga piu' del long) e il carry stimato e' rumore.
+bool CarryEligible(const string sym)
+{
+   if(!InpCarryForexOnly)
+      return true;
+   ENUM_SYMBOL_CALC_MODE cm = (ENUM_SYMBOL_CALC_MODE)SymbolInfoInteger(sym, SYMBOL_TRADE_CALC_MODE);
+   return (cm == SYMBOL_CALC_MODE_FOREX || cm == SYMBOL_CALC_MODE_FOREX_NO_LEVERAGE);
 }
 
 // Segnale = media dei segni dei rendimenti sui vari orizzonti (barre D1 chiuse)
@@ -594,14 +615,21 @@ int ComputeTargets(double &w[])
       if(var <= 0.0)
          continue;
       double vol = MathSqrt(var);
+      double carryAnnual = CarryAnnual(g_sym[j]);
+      bool useCarry = (g_carryW > 0.0 && CarryEligible(g_sym[j]));
       double carrySig = 0.0;
-      if(g_carryW > 0.0)
-         carrySig = MathMax(-1.0, MathMin(1.0, CarryAnnual(g_sym[j]) / vol * InpCarryScale));
-      double s = (1.0 - g_carryW) * sig + g_carryW * carrySig;
+      double s = sig;                    // dove il carry non si usa resta il trend pieno
+      if(useCarry)
+      {
+         carrySig = MathMax(-1.0, MathMin(1.0, carryAnnual / vol * InpCarryScale));
+         s = (1.0 - g_carryW) * sig + g_carryW * carrySig;
+      }
       if(!InpAllowShort)
          s = MathMax(s, 0.0);
       g_lastTrend[j] = sig;
       g_lastCarry[j] = carrySig;
+      g_lastCarryAnnual[j] = carryAnnual;
+      g_lastCarryUsed[j] = useCarry;
       raw[j] = s / vol;
       usable++;
    }
@@ -633,6 +661,10 @@ int ComputeTargets(double &w[])
       for(int j = 0; j < g_nSym; j++)
          w[j] *= InpMaxGrossLeverage / gross;
    }
+   // riepilogo giornaliero: perche' l'EA tiene ogni posizione
+   for(int j = 0; j < g_nSym; j++)
+      PrintFormat("Segnali %s: trend %+.2f, carry %+.2f (%+.2f%% annuo%s), peso %+.3f", g_sym[j], g_lastTrend[j],
+                  g_lastCarry[j], 100.0 * g_lastCarryAnnual[j], g_lastCarryUsed[j] ? "" : ", non usato", w[j]);
    return usable;
 }
 
@@ -837,9 +869,15 @@ int OnInit()
       Print("Tester: carry disattivato (gli swap disponibili sono quelli di oggi, non quelli storici)");
    }
    for(int j = 0; j < g_nSym; j++)
-      PrintFormat("Carry stimato %s: %+.2f%% annuo (swap long %.2f, short %.2f, modalita' %d)", g_sym[j],
-                  100.0 * CarryAnnual(g_sym[j]), SymbolInfoDouble(g_sym[j], SYMBOL_SWAP_LONG),
-                  SymbolInfoDouble(g_sym[j], SYMBOL_SWAP_SHORT), (int)SymbolInfoInteger(g_sym[j], SYMBOL_SWAP_MODE));
+   {
+      string use = CarryEligible(g_sym[j]) ? "" : " | non usato: non e' una coppia di valute";
+      if(NotionalPerLot(g_sym[j]) <= 0.0)
+         PrintFormat("Carry %s: in attesa delle quotazioni (lo calcolo al ribilanciamento)%s", g_sym[j], use);
+      else
+         PrintFormat("Carry stimato %s: %+.2f%% annuo (swap long %.2f, short %.2f, modalita' %d)%s", g_sym[j],
+                     100.0 * CarryAnnual(g_sym[j]), SymbolInfoDouble(g_sym[j], SYMBOL_SWAP_LONG),
+                     SymbolInfoDouble(g_sym[j], SYMBOL_SWAP_SHORT), (int)SymbolInfoInteger(g_sym[j], SYMBOL_SWAP_MODE), use);
+   }
 
    g_gv = "TP_" + IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) + "_" + IntegerToString((long)InpMagic) + "_";
    LoadState();

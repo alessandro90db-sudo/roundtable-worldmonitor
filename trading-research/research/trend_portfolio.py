@@ -54,10 +54,13 @@ def signals(closes: pd.DataFrame, p: Params) -> pd.DataFrame:
 
 
 def target_weights_row(sig: np.ndarray, rets_window: np.ndarray, p: Params,
-                       carry: np.ndarray | None = None) -> np.ndarray:
+                       carry: np.ndarray | None = None,
+                       carry_eligible: np.ndarray | None = None) -> np.ndarray:
     """Pesi obiettivo per un giorno. rets_window: (vol_days x N) rendimenti log giornalieri.
 
     carry: carry annuo stimato per strumento (frazione del nozionale, a favore dei long).
+    carry_eligible: strumenti su cui usare il carry (gli altri restano a trend pieno), come
+    InpCarryForexOnly nell'EA. None = tutti.
     """
     n = sig.size
     w = np.zeros(n)
@@ -70,7 +73,9 @@ def target_weights_row(sig: np.ndarray, rets_window: np.ndarray, p: Params,
     s = sig[ok]
     if carry is not None and p.carry_weight > 0:
         cs = np.clip(np.nan_to_num(np.asarray(carry, dtype=float)[ok]) / vol * p.carry_scale, -1.0, 1.0)
-        s = (1.0 - p.carry_weight) * s + p.carry_weight * cs
+        combined = (1.0 - p.carry_weight) * s + p.carry_weight * cs
+        elig = np.ones(n, dtype=bool) if carry_eligible is None else np.asarray(carry_eligible, dtype=bool)
+        s = np.where(elig[ok], combined, s)
         if not p.allow_short:
             s = np.maximum(s, 0.0)
     raw = np.nan_to_num(s / vol)
