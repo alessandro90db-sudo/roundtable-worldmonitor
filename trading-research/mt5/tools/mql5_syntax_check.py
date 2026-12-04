@@ -45,7 +45,8 @@ enum ENUM_POSITION_TYPE { POSITION_TYPE_BUY, POSITION_TYPE_SELL };
 enum ENUM_SYMBOL_INFO_DOUBLE { SYMBOL_BID, SYMBOL_ASK, SYMBOL_VOLUME_MIN, SYMBOL_VOLUME_MAX,
   SYMBOL_VOLUME_STEP, SYMBOL_TRADE_TICK_VALUE, SYMBOL_TRADE_TICK_SIZE, SYMBOL_POINT,
   SYMBOL_SWAP_LONG, SYMBOL_SWAP_SHORT, SYMBOL_TRADE_CONTRACT_SIZE };
-enum ENUM_SYMBOL_INFO_INTEGER { SYMBOL_TRADE_MODE, SYMBOL_DIGITS, SYMBOL_SWAP_MODE, SYMBOL_TRADE_CALC_MODE };
+enum ENUM_SYMBOL_INFO_INTEGER { SYMBOL_TRADE_MODE, SYMBOL_DIGITS, SYMBOL_SWAP_MODE, SYMBOL_TRADE_CALC_MODE,
+  SYMBOL_TRADE_STOPS_LEVEL };
 enum ENUM_SYMBOL_CALC_MODE { SYMBOL_CALC_MODE_FOREX, SYMBOL_CALC_MODE_FOREX_NO_LEVERAGE, SYMBOL_CALC_MODE_FUTURES,
   SYMBOL_CALC_MODE_CFD, SYMBOL_CALC_MODE_CFDINDEX, SYMBOL_CALC_MODE_CFDLEVERAGE };
 enum ENUM_SYMBOL_INFO_STRING { SYMBOL_CURRENCY_BASE, SYMBOL_CURRENCY_PROFIT, SYMBOL_CURRENCY_MARGIN };
@@ -57,13 +58,15 @@ enum ENUM_MQL_INFO_INTEGER { MQL_TESTER, MQL_OPTIMIZATION };
 enum ENUM_ACCOUNT_INFO_DOUBLE { ACCOUNT_BALANCE, ACCOUNT_EQUITY, ACCOUNT_MARGIN };
 enum ENUM_ACCOUNT_INFO_INTEGER { ACCOUNT_LOGIN, ACCOUNT_MARGIN_MODE };
 enum ENUM_POSITION_PROPERTY_STRING { POSITION_SYMBOL, POSITION_COMMENT };
-enum ENUM_POSITION_PROPERTY_INTEGER { POSITION_MAGIC, POSITION_TYPE };
+enum ENUM_POSITION_PROPERTY_INTEGER { POSITION_MAGIC, POSITION_TYPE, POSITION_TICKET, POSITION_TIME };
 enum ENUM_POSITION_PROPERTY_DOUBLE { POSITION_VOLUME, POSITION_PRICE_OPEN, POSITION_PROFIT };
 enum ENUM_INIT_RETCODE { INIT_SUCCEEDED, INIT_FAILED, INIT_PARAMETERS_INCORRECT };
 #undef SEEK_END
 enum ENUM_FILE_POSITION { SEEK_SET_, SEEK_CUR_, SEEK_END };
 const int FILE_READ = 1, FILE_WRITE = 2, FILE_CSV = 8, FILE_COMMON = 4096, FILE_ANSI = 32;
 const int INVALID_HANDLE = -1;
+const uint TRADE_RETCODE_PLACED = 10008, TRADE_RETCODE_DONE = 10009, TRADE_RETCODE_DONE_PARTIAL = 10010;
+const int TIME_DATE = 1, TIME_MINUTES = 2, TIME_SECONDS = 4;
 const string _Symbol = "XAUUSD";
 struct MqlTick { datetime time; double bid; double ask; double last; ulong volume; };
 struct MqlDateTime { int year, mon, day, hour, min, sec, day_of_week, day_of_year; };
@@ -84,11 +87,19 @@ bool PositionSelectByTicket(ulong t);
 int CopyClose(const string& s, ENUM_TIMEFRAMES tf, int start, int count, MqlArray<double>& out);
 int CopyTime(const string& s, ENUM_TIMEFRAMES tf, int start, int count, MqlArray<datetime>& out);
 int CopyRates(const string& s, ENUM_TIMEFRAMES tf, int start, int count, MqlArray<double>& out);
+int CopyOpen(const string& s, ENUM_TIMEFRAMES tf, int start, int count, MqlArray<double>& out);
+int CopyHigh(const string& s, ENUM_TIMEFRAMES tf, datetime from, datetime to, MqlArray<double>& out);
+int CopyLow(const string& s, ENUM_TIMEFRAMES tf, datetime from, datetime to, MqlArray<double>& out);
+int CopySpread(const string& s, ENUM_TIMEFRAMES tf, datetime from, datetime to, MqlArray<int>& out);
 int iBarShift(const string& s, ENUM_TIMEFRAMES tf, datetime t, bool exact = false);
 double iClose(const string& s, ENUM_TIMEFRAMES tf, int shift);
 datetime iTime(const string& s, ENUM_TIMEFRAMES tf, int shift);
 datetime TimeCurrent();
 bool TimeToStruct(datetime t, MqlDateTime& dt);
+string TimeToString(datetime t, int mode = TIME_DATE | TIME_MINUTES);
+int MathRand();
+void MathSrand(uint seed);
+uint GetTickCount();
 bool GlobalVariableCheck(const string& n);
 double GlobalVariableGet(const string& n);
 datetime GlobalVariableSet(const string& n, double v);
@@ -126,6 +137,7 @@ class CTrade {
   bool PositionClose(ulong ticket, ulong deviation = (ulong)-1);
   bool PositionClosePartial(ulong ticket, double volume, ulong deviation = (ulong)-1);
   uint ResultRetcode() const;
+  ulong ResultOrder() const;
   string ResultRetcodeDescription() const;
 };
 '''

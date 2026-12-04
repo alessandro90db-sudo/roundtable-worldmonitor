@@ -1,5 +1,9 @@
 # TrendPortfolio_PropGuard: guida all'EA per MetaTrader 5
 
+> In questa cartella c'è anche `TargetPiccolo_Ritracciamento.mq5` (target piccolo con chiusura
+> delle perdenti sul rimbalzo, solo per prove in demo): guida in
+> [`LEGGIMI_TargetPiccolo.md`](LEGGIMI_TargetPiccolo.md).
+
 ## Cos'è, in breve
 
 - È un EA che gestisce un **portafoglio di 12–20 strumenti**: oro, argento, petrolio, indici e
