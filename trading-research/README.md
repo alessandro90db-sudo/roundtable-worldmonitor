@@ -161,6 +161,19 @@ backtest ed esperimenti su dati reali (oro e cripto, archivio pubblico di Binanc
       periodi** (−141, +2.662 e +584 $): è il principio dell'EA TrendPortfolio
       ([grafico](results/correzioni.png)).
 
+16. **Un blocco giornaliero salva il conto, ma il target piccolo continua a perdere.**
+    Target 12 pip senza stop; quando le operazioni insieme perdono X $ (perdita aperta oppure
+    perdita del giorno) si chiude tutto e si riparte il giorno dopo. X = 10, 25, 50 o 100 $,
+    direzione casuale o solo a favore del trend; regole fissate prima dei test.
+    - **Il blocco evita il disastro:** senza blocco il conto scende fino a −311.459 $ con
+      0,01 lotti; con il blocco scelto non scende mai sotto −3.618 $.
+    - **Nessuna delle 18 regole guadagna in tutti e tre i periodi.** Il blocco scelto sul
+      2021-2023 (−10 $ di perdita aperta) perde anche dopo: −2.162 $ nel 2024-2026 e −751 $
+      su XAUUSDT (direzione casuale).
+    - Perché: di 100 operazioni arrivate a −10 $, 98 tornano poi al target, e il blocco
+      chiude anche quelle. Si vince 84 volte su 100, ma per stare in pari servirebbe
+      vincerne 88 ([grafico](results/blocco.png)).
+
 Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 [`results/trend_carry.md`](results/trend_carry.md),
 [`results/funding_carry.md`](results/funding_carry.md),
@@ -175,7 +188,8 @@ Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 [`results/recovery.md`](results/recovery.md),
 [`results/ingressi.md`](results/ingressi.md),
 [`results/allerta.md`](results/allerta.md),
-[`results/correzioni.md`](results/correzioni.md).
+[`results/correzioni.md`](results/correzioni.md),
+[`results/blocco.md`](results/blocco.md).
 
 ![passaggio vs edge](results/propsim_pass_vs_edge.png)
 
@@ -185,18 +199,18 @@ Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 |---|---|
 | `propsim/` | Simulatore Monte Carlo di challenge e conti finanziati, a singoli trade o con i rendimenti giornalieri di una strategia (`portfolio.py`). Gestisce floor statico, trailing di fine giornata o intraday (con MFE dei trade), perdita giornaliera, giorni minimi, consistenza, payout, split, fee, abbonamenti e attivazione. È verificato contro i risultati teorici. |
 | `validation/` | Dice se un backtest prova qualcosa: PSR, **Deflated Sharpe** (corregge per il numero di varianti provate), track record minimo, PBO/CSCV, bootstrap a blocchi e drawdown Monte Carlo. Include un lettore di CSV e degli export "Deals/Affari" di MT5. `oos_monitor` traccia le rette PROMUOVI/FERMA del test sequenziale (SPRT) per il periodo dopo il sigillo. |
-| `research/` | Esperimenti sull'oro (ingressi casuali, regimi, progressione dei lotti, ipotesi intraday), trend following giornaliero, straddle sulle notizie, target piccolo tick per tick (`small_tp.py`), modi per controbilanciare le operazioni mai chiuse (`recovery.py`), regole di ingresso per il target piccolo (`ingressi.py`), il trend come allarme per il target piccolo (`allerta.py`), le correzioni passo per passo del target piccolo (`correzioni.py`) e la versione Python di riferimento della logica dell'EA (`trend_portfolio.py`). |
+| `research/` | Esperimenti sull'oro (ingressi casuali, regimi, progressione dei lotti, ipotesi intraday), trend following giornaliero, straddle sulle notizie, target piccolo tick per tick (`small_tp.py`), modi per controbilanciare le operazioni mai chiuse (`recovery.py`), regole di ingresso per il target piccolo (`ingressi.py`), il trend come allarme per il target piccolo (`allerta.py`), le correzioni passo per passo del target piccolo (`correzioni.py`), il blocco giornaliero sul target piccolo (`blocco.py`) e la versione Python di riferimento della logica dell'EA (`trend_portfolio.py`). |
 | `mt5/` | **EA per MetaTrader 5** `TrendPortfolio_PropGuard.mq5`: portafoglio trend following multi-strumento con volatilità obiettivo e protezione delle regole prop. Guida in italiano in [`mt5/LEGGIMI.md`](mt5/LEGGIMI.md). C'è anche `TargetPiccolo_Ritracciamento.mq5` (target piccolo con chiusura delle perdenti sul rimbalzo, solo per prove in demo; guida in [`mt5/LEGGIMI_TargetPiccolo.md`](mt5/LEGGIMI_TargetPiccolo.md)). In `mt5/tools/` ci sono il controllo di sintassi con g++ e due mini-simulatori che eseguono la logica degli EA e la confrontano con Python. |
 | `data/` | Downloader dell'archivio pubblico Binance (`data.binance.vision`): candele, funding e tick (scambi aggregati). I dati scaricati non vengono versionati. |
 | `results/` | Tabelle e grafici generati. |
-| `tests/` | 52 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); gli EA hanno la stessa logica della versione Python (quello del target piccolo operazione per operazione) e le protezioni funzionano. |
+| `tests/` | 57 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); gli EA hanno la stessa logica della versione Python (quello del target piccolo operazione per operazione) e le protezioni funzionano. |
 
 ## Uso
 
 ```bash
 cd trading-research
 pip install -r requirements.txt
-python -m pytest                                   # 52 test
+python -m pytest                                   # 57 test
 
 # dati (oro: PAXG e XAUUSDT perpetual; cripto giornaliere)
 python -m data.binance --market um   --symbol XAUUSDT  --interval 1m --start 2025-12 --end 2026-11
@@ -216,6 +230,7 @@ python -m research.recovery                         # controbilanciare -> result
 python -m research.ingressi                         # regole di ingresso -> results/ingressi.md
 python -m research.allerta                          # trend come allarme -> results/allerta.md
 python -m research.correzioni                       # correzioni passo per passo -> results/correzioni.md
+python -m research.blocco                           # blocco giornaliero -> results/blocco.md
 python mt5/tools/ea_ritracciamento_test.py         # EA target piccolo vs Python, operazione per operazione
 
 # verdetto su un TUO backtest (CSV con colonna profitto + data di chiusura)
