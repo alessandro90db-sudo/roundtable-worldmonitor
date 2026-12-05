@@ -16,7 +16,7 @@ needs_gpp = pytest.mark.skipif(shutil.which("g++") is None, reason="g++ non disp
 
 @needs_gpp
 @pytest.mark.parametrize("name", ["TrendPortfolio_PropGuard.mq5", "TrendPortfolio_FTMO.mq5",
-                                  "TargetPiccolo_Ritracciamento.mq5"])
+                                  "TargetPiccolo_Ritracciamento.mq5", "EsportaDati.mq5"])
 def test_ea_syntax(name):
     res = subprocess.run([sys.executable, str(ROOT / "mt5" / "tools" / "mql5_syntax_check.py"),
                           str(ROOT / "mt5" / name)], capture_output=True, text=True, cwd=ROOT)
@@ -37,6 +37,15 @@ def test_ea_logic_matches_python_and_guard_works():
 def test_retracement_ea_matches_python_trade_by_trade():
     res = subprocess.run([sys.executable, str(ROOT / "mt5" / "tools" / "ea_ritracciamento_test.py")],
                          capture_output=True, text=True, cwd=ROOT, timeout=1800)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "ESITO: OK" in res.stdout
+
+
+@needs_gpp
+@pytest.mark.skipif(not Path("/usr/include/zlib.h").exists(), reason="zlib.h non disponibile")
+def test_export_script_writes_exactly_the_terminal_data():
+    res = subprocess.run([sys.executable, str(ROOT / "mt5" / "tools" / "esporta_test.py")],
+                         capture_output=True, text=True, cwd=ROOT, timeout=900)
     assert res.returncode == 0, res.stdout + res.stderr
     assert "ESITO: OK" in res.stdout
 
