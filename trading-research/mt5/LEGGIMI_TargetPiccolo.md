@@ -43,6 +43,10 @@
   operazioni in perdita contro il trend, o per entrare solo a favore del trend, riduce le
   perdite più grandi ma il risultato resta negativo in tutti i periodi (vedi
   [`results/allerta.md`](../results/allerta.md)).
+- **Corretto passo per passo** (solo a favore del trend, niente target con uno stop che segue
+  il prezzo, un'operazione alla volta) perde molto meno, ma vince solo il 37% delle operazioni
+  e nel 2021-2023 perde comunque. Tenere la posizione nella direzione del trend, come fa
+  `TrendPortfolio_PropGuard`, fa meglio (vedi [`results/correzioni.md`](../results/correzioni.md)).
 - **Il saldo sale quasi ogni giorno, ma non è un guadagno.** Le vincenti si chiudono subito.
   Le perdenti restano aperte finché non rimbalzano e intanto pesano sull'equity. Guarda
   sempre l'equity, non il saldo.
