@@ -39,6 +39,10 @@
   di ingresso fissate prima dei test (trend, momentum, contrarian, sessioni, filtri di orario
   e di volatilità) e un modello statistico: nel 2024-2026 perdono tutte (vedi
   [`results/ingressi.md`](../results/ingressi.md)).
+- **Nemmeno il trend del TrendPortfolio lo salva.** Usato come allarme che chiude le
+  operazioni in perdita contro il trend, o per entrare solo a favore del trend, riduce le
+  perdite più grandi ma il risultato resta negativo in tutti i periodi (vedi
+  [`results/allerta.md`](../results/allerta.md)).
 - **Il saldo sale quasi ogni giorno, ma non è un guadagno.** Le vincenti si chiudono subito.
   Le perdenti restano aperte finché non rimbalzano e intanto pesano sull'equity. Guarda
   sempre l'equity, non il saldo.
