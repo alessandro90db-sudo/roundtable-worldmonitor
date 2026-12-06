@@ -64,19 +64,25 @@ def _margine(Lb, Ls, Q, P, lev):
 
 
 @njit(cache=True)
-def combo_sim(px, gap, newday, sig, roll, inband, H, dirs, T, cost, k, grow, bal0, step, lev, so, swap):
+def combo_sim(px, gap, newday, sig, roll, inband, H, dirs, T, cost, k, grow, bal0, step, lev, so, swap, mese, frac):
     """Piccole e trend sullo stesso conto, dal prezzo H[0] alla fine dei prezzi dati.
 
     newday: primo prezzo di ogni giornata; sig: segno del trend (-1, 0, 1) a ogni prezzo; roll: moltiplicatore dello
     swap a ogni prezzo (0, 1, 3); inband: pausa oraria delle piccole (non aprono e si chiudono tutte); dirs: direzione
     delle piccole a ogni ora H (0 = nessuna); k: lotto del trend in multipli del lotto delle piccole (0 = niente
     trend); grow: lotti che crescono con il conto. Target eseguito al suo prezzo, nei gap al primo prezzo.
-    Restituisce il conto a ogni inizio ora e un vettore di numeri: conto finale, conto minimo, indice in cui il
+    Prelievi: al primo prezzo di ogni mese (mese) si toglie dal conto la parte frac del guadagno nuovo, cioè di
+    quello che il conto ha sopra il livello lasciato dall'ultimo prelievo (all'inizio bal0); frac = 0 nessun
+    prelievo, frac = 1 tutto quello che supera bal0. Mai più del saldo (operazioni chiuse) e del margine libero; per
+    prelevare il guadagno del trend lo si incassa chiudendo e riaprendo la posizione (costo cost per oncia).
+    Restituisce il conto a ogni inizio ora, un vettore di numeri (conto finale, conto minimo, indice in cui il
     conto è saltato (-1 mai), risultato delle piccole, risultato del trend, swap stimati, piccole aperte, piccole
-    saltate per margine, massimo di once piccole aperte, massimo di once del trend.
+    saltate per margine, massimo di once piccole aperte, massimo di once del trend, prelevato) e il prelevato fino a
+    ogni inizio ora. Conto finale + prelevato = bal0 + piccole + trend.
     """
     m = H.size
     eqh = np.full(m, np.nan)
+    prh = np.zeros(m)
     ent = np.zeros(m)
     oz = np.zeros(m)
     op = np.empty(m, np.int64)
@@ -90,6 +96,9 @@ def combo_sim(px, gap, newday, sig, roll, inband, H, dirs, T, cost, k, grow, bal
     rs = 0.0                    # risultato chiuso delle piccole, costi compresi
     rt = 0.0                    # risultato chiuso del trend, costi compresi
     swaps = 0.0
+    base = bal0                 # versato meno prelevato
+    soglia = bal0               # livello del conto lasciato dall'ultimo prelievo
+    W = 0.0                     # prelevato
     lo_buy = np.inf
     hi_sell = -np.inf
     eq_min = bal0
@@ -146,7 +155,7 @@ def combo_sim(px, gap, newday, sig, roll, inband, H, dirs, T, cost, k, grow, bal
             lo_buy = np.inf
             hi_sell = -np.inf
         # 3) chiusura d'ufficio
-        eq = bal0 + rs + rt + U * P - S + Q * P - E
+        eq = base + rs + rt + U * P - S + Q * P - E
         mg = _margine(Lb, Ls, Q, P, lev)
         if eq < eq_min:
             eq_min = eq
@@ -162,7 +171,21 @@ def combo_sim(px, gap, newday, sig, roll, inband, H, dirs, T, cost, k, grow, bal
             E = 0.0
             blown = j
             break
-        # 4) trend, a ogni inizio giornata
+        # 4) prelievo, al primo prezzo di ogni mese
+        if frac > 0.0 and mese[j] and eq > soglia:
+            liv = soglia + (1.0 - frac) * (eq - soglia)                  # il conto dopo il prelievo
+            w = eq - liv
+            if w > base + rs + rt and Q * P - E > 0.0:                   # incassa il guadagno del trend
+                rt += Q * P - E - cost * abs(Q)
+                E = Q * P
+            eq = base + rs + rt + U * P - S + Q * P - E
+            w = min(w, base + rs + rt, eq - _margine(Lb, Ls, Q, P, lev))
+            if w > 0.0:
+                base -= w
+                W += w
+                eq -= w
+            soglia = liv
+        # 5) trend, a ogni inizio giornata
         if k > 0 and (newday[j] or j == H[0]):
             target = sig[j] * k * _unita(eq, grow, step)
             if Q != 0.0 and (target == 0.0 or target * Q < 0.0):       # chiude tutto
@@ -173,7 +196,7 @@ def combo_sim(px, gap, newday, sig, roll, inband, H, dirs, T, cost, k, grow, bal
                 s = 1.0 if target > 0 else -1.0
                 diff = abs(target) - abs(Q)
                 if diff > 0.0:                                           # aggiunge, se il margine lo permette
-                    eq = bal0 + rs + rt + U * P - S + Q * P - E
+                    eq = base + rs + rt + U * P - S + Q * P - E
                     while diff > 0.0 and _margine(Lb, Ls, Q + s * diff, P, lev) > eq - cost * diff:
                         diff -= 1.0
                     if diff > 0.0:
@@ -187,11 +210,11 @@ def combo_sim(px, gap, newday, sig, roll, inband, H, dirs, T, cost, k, grow, bal
                     E = Q * avg
             if abs(Q) > max_trend:
                 max_trend = abs(Q)
-        # 5) piccole, a ogni inizio ora
+        # 6) piccole, a ogni inizio ora
         if kh < m and H[kh] == j:
             d = dirs[kh]
             if (not inband[j]) and d != 0:
-                eq = bal0 + rs + rt + U * P - S + Q * P - E
+                eq = base + rs + rt + U * P - S + Q * P - E
                 u = _unita(eq, grow, step)
                 if d > 0:
                     mg2 = _margine(Lb + u, Ls, Q, P, lev)
@@ -216,23 +239,25 @@ def combo_sim(px, gap, newday, sig, roll, inband, H, dirs, T, cost, k, grow, bal
                         max_small = Lb + Ls
                 else:
                     saltate += 1
-            eqh[kh] = bal0 + rs + rt + U * P - S + Q * P - E
+            eqh[kh] = base + rs + rt + U * P - S + Q * P - E
+            prh[kh] = W
             kh += 1
-    fin = bal0 + rs + rt + U * P - S + Q * P - E
+    fin = base + rs + rt + U * P - S + Q * P - E
     if blown >= 0:
         fin = max(fin, 0.0)                                              # protezione dal saldo negativo
         eqh[kh:] = fin
+        prh[kh:] = W
         if fin < eq_min:
             eq_min = fin
     small = rs + U * P - S
     trend = rt + Q * P - E
     stats = np.array([fin, eq_min, float(blown), small, trend, swaps, float(aperte), float(saltate), max_small,
-                      max_trend])
-    return eqh, stats
+                      max_trend, W])
+    return eqh, stats, prh
 
 
 STATS = ("conto_fine", "conto_min", "saltato", "piccole", "trend", "swap", "aperte", "saltate", "max_piccole",
-         "max_trend")
+         "max_trend", "prelevato")
 
 
 # ----------------------------------------------------------------------------- analisi
@@ -256,23 +281,32 @@ def periodi(g: dict, H: np.ndarray) -> dict[str, tuple[int, int]]:
     return {"dev": (int(H[0]), a24), "test": (a24, n), "xau": (ax, n)}
 
 
+def primo_del_mese(t_ms: np.ndarray) -> np.ndarray:
+    """Vero al primo prezzo di ogni mese (ora UTC)."""
+    mese = np.asarray(t_ms).astype("datetime64[ms]").astype("datetime64[M]").astype(np.int64)
+    return np.r_[False, np.diff(mese) != 0]
+
+
 def one_run(g: dict, ctx: dict, per: str, dirs: np.ndarray | None, pausa: tuple[int, int], k: int,
-            grow: bool) -> tuple[np.ndarray, dict]:
+            grow: bool, frac: float = 0.0) -> tuple[np.ndarray, dict, np.ndarray]:
+    """Una prova su un periodo: conto a ogni inizio ora, numeri della prova, prelevato fino a ogni inizio ora."""
     a, b = ctx["periodi"][per]
     H = ctx["H"]
     sel = (H >= a) & (H < b)
     Hp = H[sel] - a
     d = np.zeros(Hp.size) if dirs is None else dirs[sel]
     inb = in_fascia(ctx["ora"][a:b], *pausa)
-    eqh, st = combo_sim(g["px"][a:b], g["gap"][a:b], ctx["newday"][a:b], ctx["sig"][a:b], g["roll"][a:b], inb, Hp, d,
-                        T_PIP * PIP, COST, float(k), grow, CONTO, PASSO, LEV, SO, SWAP)
+    eqh, st, prh = combo_sim(g["px"][a:b], g["gap"][a:b], ctx["newday"][a:b], ctx["sig"][a:b], g["roll"][a:b], inb,
+                             Hp, d, T_PIP * PIP, COST, float(k), grow, CONTO, PASSO, LEV, SO, SWAP, ctx["mese"][a:b],
+                             float(frac))
     out = dict(zip(STATS, st))
     out["saltato"] = out["saltato"] >= 0
     out["quando"] = pd.Timestamp(g["t"][a + int(st[2])], unit="ms") if st[2] >= 0 else pd.NaT
-    return eqh, out
+    return eqh, out, prh
 
 
-def analyse(g: dict, n_seq: int = N_SEQ) -> dict:
+def contesto(g: dict, n_seq: int = N_SEQ) -> tuple[dict, dict]:
+    """Ore di entrata, segnale del trend, giornate, mesi, ore italiane e periodi; direzioni delle piccole."""
     px = g["px"]
     sess, _ = sessions(g["t"])
     st_raw = trend_signal(px, sess)
@@ -281,19 +315,31 @@ def analyse(g: dict, n_seq: int = N_SEQ) -> dict:
     sig = np.sign(np.nan_to_num(st_raw, nan=0.0))
     coins = np.random.default_rng(SEED).random((n_seq, H.size)) < 0.5   # le stesse sequenze degli studi precedenti
     ctx = {"H": H, "sig": sig, "newday": np.r_[True, np.diff(sess) != 0], "ora": ore_italiane(g["t"]),
-           "periodi": periodi(g, H)}
+           "mese": primo_del_mese(g["t"]), "periodi": periodi(g, H)}
     dirs = {"casuale": [np.where(c, 1.0, -1.0) for c in coins], "trend": [np.sign(sig[H])]}
-    prove = []                                       # (direzione, pausa, k, grow)
+    return ctx, dirs
+
+
+def prove() -> list[tuple[str | None, int | None, int, bool]]:
+    """Le prove: (direzione delle piccole, pausa, k del trend, lotti che crescono)."""
+    out = []
     for direzione in DIREZIONI:
         for pausa in PICCOLE:
             for k in (0,) + KS:
                 for grow in (False, True):
-                    prove.append((direzione, pausa, k, grow))
+                    out.append((direzione, pausa, k, grow))
     for k in KS:
         for grow in (False, True):
-            prove.append((None, None, k, grow))
+            out.append((None, None, k, grow))
+    return out
+
+
+def analyse(g: dict, n_seq: int = N_SEQ) -> dict:
+    px = g["px"]
+    ctx, dirs = contesto(g, n_seq)
+    H = ctx["H"]
     rows, curves = [], {}
-    for direzione, pausa, k, grow in prove:
+    for direzione, pausa, k, grow in prove():
         name = nome(direzione, pausa, k, grow)
         row = {"prova": name, "direzione": direzione, "pausa": pausa, "k": k, "grow": grow}
         for per in ("dev", "test", "xau"):

@@ -215,6 +215,19 @@ backtest ed esperimenti su dati reali (oro e cripto, archivio pubblico di Binanc
       a 36.761 $ ([grafico](results/combinata.png)).
     - Il trend da solo sull'oro (x10, lotti fissi): −14% nel 2021-2023, +268% nel 2024-2026.
 
+20. **I prelievi salvano i soldi già presi, ma non rendono buono il metodo.** Le prove del
+    punto 19 con un prelievo il primo di ogni mese: tutto il guadagno sopra i 10.000 $
+    versati, oppure metà del guadagno nuovo. Conta il totale: soldi prelevati + soldi
+    rimasti nel conto; se il conto salta, i prelievi restano.
+    - Con i prelievi non si perde tutto: la linea nera del punto 19 (piccole + trend x10,
+      lotti che crescono) nel 2024-2026 finisce a 38.819 $ prelevando tutto, invece di 1.239 $.
+    - Ma nel 2021-2023 perde uguale (9.155 $: il conto non salta, prelevare sposta solo i
+      soldi in tasca) e dal 15/12/2025 il conto salta a marzo 2026: totale 6.140 $.
+    - Con meno soldi nel conto si salta prima: il trend x10 da solo, prelevando tutto il
+      guadagno, salta il 24/03/2026; senza prelievi non salta mai.
+    - **Nessuna delle 48 prove** (24 combinazioni, 2 regole di prelievo) ha il totale sopra i
+      10.000 $ in tutti e tre i periodi ([grafico](results/prelievi.png)).
+
 Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 [`results/trend_carry.md`](results/trend_carry.md),
 [`results/funding_carry.md`](results/funding_carry.md),
@@ -233,7 +246,8 @@ Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 [`results/blocco.md`](results/blocco.md),
 [`results/copertura.md`](results/copertura.md),
 [`results/fasce.md`](results/fasce.md),
-[`results/combinata.md`](results/combinata.md).
+[`results/combinata.md`](results/combinata.md),
+[`results/prelievi.md`](results/prelievi.md).
 
 ![passaggio vs edge](results/propsim_pass_vs_edge.png)
 
@@ -243,18 +257,18 @@ Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 |---|---|
 | `propsim/` | Simulatore Monte Carlo di challenge e conti finanziati, a singoli trade o con i rendimenti giornalieri di una strategia (`portfolio.py`). Gestisce floor statico, trailing di fine giornata o intraday (con MFE dei trade), perdita giornaliera, giorni minimi, consistenza, payout, split, fee, abbonamenti e attivazione. È verificato contro i risultati teorici. |
 | `validation/` | Dice se un backtest prova qualcosa: PSR, **Deflated Sharpe** (corregge per il numero di varianti provate), track record minimo, PBO/CSCV, bootstrap a blocchi e drawdown Monte Carlo. Include un lettore di CSV e degli export "Deals/Affari" di MT5. `oos_monitor` traccia le rette PROMUOVI/FERMA del test sequenziale (SPRT) per il periodo dopo il sigillo. |
-| `research/` | Esperimenti sull'oro (ingressi casuali, regimi, progressione dei lotti, ipotesi intraday), trend following giornaliero, straddle sulle notizie, target piccolo tick per tick (`small_tp.py`), modi per controbilanciare le operazioni mai chiuse (`recovery.py`), regole di ingresso per il target piccolo (`ingressi.py`), il trend come allarme per il target piccolo (`allerta.py`), le correzioni passo per passo del target piccolo (`correzioni.py`), il blocco giornaliero sul target piccolo (`blocco.py`), la copertura con lotto doppio delle operazioni in perdita (`copertura.py`), la pausa oraria sul target piccolo (`fasce.py`), piccole senza stop e trend sullo stesso conto con lotti che crescono (`combinata.py`), la versione Python di riferimento della logica dell'EA (`trend_portfolio.py`) e il lettore dei file salvati in MT5 dallo script di esportazione (`mt5data.py`). |
+| `research/` | Esperimenti sull'oro (ingressi casuali, regimi, progressione dei lotti, ipotesi intraday), trend following giornaliero, straddle sulle notizie, target piccolo tick per tick (`small_tp.py`), modi per controbilanciare le operazioni mai chiuse (`recovery.py`), regole di ingresso per il target piccolo (`ingressi.py`), il trend come allarme per il target piccolo (`allerta.py`), le correzioni passo per passo del target piccolo (`correzioni.py`), il blocco giornaliero sul target piccolo (`blocco.py`), la copertura con lotto doppio delle operazioni in perdita (`copertura.py`), la pausa oraria sul target piccolo (`fasce.py`), piccole senza stop e trend sullo stesso conto con lotti che crescono (`combinata.py`), i prelievi ogni mese sulle stesse prove (`prelievi.py`), la versione Python di riferimento della logica dell'EA (`trend_portfolio.py`) e il lettore dei file salvati in MT5 dallo script di esportazione (`mt5data.py`). |
 | `mt5/` | **EA per MetaTrader 5** `TrendPortfolio_PropGuard.mq5`: portafoglio trend following multi-strumento con volatilità obiettivo e protezione delle regole prop. Guida in italiano in [`mt5/LEGGIMI.md`](mt5/LEGGIMI.md). C'è anche `TargetPiccolo_Ritracciamento.mq5` (target piccolo con chiusura delle perdenti sul rimbalzo, solo per prove in demo; guida in [`mt5/LEGGIMI_TargetPiccolo.md`](mt5/LEGGIMI_TargetPiccolo.md)) e lo script `EsportaDati.mq5`, che salva i prezzi a 1 minuto e i costi veri dei 16 simboli del broker per le prossime prove (guida in [`mt5/LEGGIMI_EsportaDati.md`](mt5/LEGGIMI_EsportaDati.md)). In `mt5/tools/` ci sono il controllo di sintassi con g++, due mini-simulatori che eseguono la logica degli EA e la confrontano con Python, e un finto terminale che controlla i file scritti dallo script di esportazione. |
 | `data/` | Downloader dell'archivio pubblico Binance (`data.binance.vision`): candele, funding e tick (scambi aggregati). I dati scaricati non vengono versionati. |
 | `results/` | Tabelle e grafici generati. |
-| `tests/` | 92 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); gli EA hanno la stessa logica della versione Python (quello del target piccolo operazione per operazione) e le protezioni funzionano. |
+| `tests/` | 98 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); gli EA hanno la stessa logica della versione Python (quello del target piccolo operazione per operazione) e le protezioni funzionano. |
 
 ## Uso
 
 ```bash
 cd trading-research
 pip install -r requirements.txt
-python -m pytest                                   # 92 test
+python -m pytest                                   # 98 test
 
 # dati (oro: PAXG e XAUUSDT perpetual; cripto giornaliere)
 python -m data.binance --market um   --symbol XAUUSDT  --interval 1m --start 2025-12 --end 2026-11
@@ -278,6 +292,7 @@ python -m research.blocco                           # blocco giornaliero -> resu
 python -m research.copertura                        # copertura con lotto doppio -> results/copertura.md
 python -m research.fasce                            # pausa oraria -> results/fasce.md
 python -m research.combinata                        # piccole + trend sullo stesso conto -> results/combinata.md
+python -m research.prelievi                         # prelievi ogni mese -> results/prelievi.md
 python mt5/tools/ea_ritracciamento_test.py         # EA target piccolo vs Python, operazione per operazione
 python mt5/tools/esporta_test.py                   # script EsportaDati nel finto terminale: file identici ai dati
 
