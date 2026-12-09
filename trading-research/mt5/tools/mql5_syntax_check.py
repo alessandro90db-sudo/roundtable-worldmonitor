@@ -82,6 +82,7 @@ enum ENUM_INIT_RETCODE { INIT_SUCCEEDED, INIT_FAILED, INIT_PARAMETERS_INCORRECT 
 enum ENUM_FILE_POSITION { SEEK_SET_, SEEK_CUR_, SEEK_END };
 const int FILE_READ = 1, FILE_WRITE = 2, FILE_BIN = 4, FILE_CSV = 8, FILE_TXT = 16, FILE_COMMON = 4096, FILE_ANSI = 32;
 const int WHOLE_ARRAY = -1;
+const uint CP_ACP = 0, CP_UTF8 = 65001;
 const uint COPY_TICKS_INFO = 1, COPY_TICKS_TRADE = 2, COPY_TICKS_ALL = (uint)-1;
 const int INVALID_HANDLE = -1;
 const uint TRADE_RETCODE_PLACED = 10008, TRADE_RETCODE_DONE = 10009, TRADE_RETCODE_DONE_PARTIAL = 10010;
@@ -128,6 +129,8 @@ datetime GlobalVariableSet(const string& n, double v);
 int GlobalVariablesDeleteAll(const string& prefix = "", datetime limit = 0);
 int FileOpen(const string& n, int flags, short delimiter = ';');
 unsigned long FileSize(int h);
+string FileReadString(int h, int len = -1);
+bool FileIsEnding(int h);
 bool FileSeek(int h, long off, ENUM_FILE_POSITION origin);
 template <typename... A> uint FileWrite(int h, A... a) { return 0; }
 void FileClose(int h);
@@ -171,6 +174,9 @@ datetime StructToTime(MqlDateTime& dt);
 bool FolderCreate(const string& n, int common = 0);
 template <typename T> uint FileWriteArray(int h, const MqlArray<T>& a, uint start = 0, uint count = (uint)WHOLE_ARRAY);
 int StringToCharArray(const string& s, MqlArray<uchar>& a, int start = 0, int count = -1, uint cp = 0);
+template <typename T> uint FileReadArray(int h, MqlArray<T>& a, int start = 0, int count = WHOLE_ARRAY);
+string CharArrayToString(const MqlArray<uchar>& a, int start = 0, int count = -1, uint cp = CP_ACP);
+string ShortArrayToString(const MqlArray<ushort>& a, int start = 0, int count = -1);
 int CryptEncode(ENUM_CRYPT_METHOD m, const MqlArray<uchar>& data, const MqlArray<uchar>& key, MqlArray<uchar>& out);
 int CryptDecode(ENUM_CRYPT_METHOD m, const MqlArray<uchar>& data, const MqlArray<uchar>& key, MqlArray<uchar>& out);
 template <typename T> int ArrayCopy(MqlArray<T>& dst, const MqlArray<T>& src, int dst_start = 0, int src_start = 0,
@@ -225,7 +231,7 @@ def translate(src: str) -> str:
     # parametri array: (const) TIPO &nome[]  -> (const) MqlArray<TIPO> &nome
     code = re.sub(r"\b(const\s+)?(\w+)\s*&\s*(\w+)\s*\[\s*\]", lambda m: f"{m.group(1) or ''}MqlArray<{m.group(2)}> &{m.group(3)}", code)
     # dichiarazioni di array dinamici: TIPO nome[];
-    code = re.sub(r"\b(string|double|int|bool|long|ulong|datetime|uchar|MqlRates|MqlTick)\s+(\w+)\s*\[\s*\]\s*;",
+    code = re.sub(r"\b(string|double|int|uint|bool|long|ulong|datetime|uchar|ushort|MqlRates|MqlTick)\s+(\w+)\s*\[\s*\]\s*;",
                   r"MqlArray<\1> \2;", code)
     # letterali di data: D'2021.01.01' o D'2021.01.01 10:30' -> secondi dal 1970
     code = re.sub(r"D'(\d{4})\.(\d{2})\.(\d{2})(?:\s+(\d{2}):(\d{2})(?::(\d{2}))?)?'", _data, code)

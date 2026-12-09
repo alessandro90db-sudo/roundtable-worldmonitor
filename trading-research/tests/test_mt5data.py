@@ -32,7 +32,7 @@ def _deflate_grezzo(dati: bytes) -> bytes:
 def test_codifica_is_the_documented_format():
     # prima riga: valori assoluti (si parte dal minuto -1, prezzo 0, spread 0); poi solo differenze
     assert _testo().decode().splitlines() == [
-        "# XAUUSD 2025 broker=XAUUSD.r point=0.01 digits=2 ora=server formato=dt,o,h,l,c,s versione=1",
+        "# XAUUSD 2025 broker=XAUUSD.r point=0.01 digits=2 ora=server periodo=M1 formato=dt,o,h,l,c,s versione=2",
         f"{T0},265000,20,10,10,25",
         ",,,10,-10,",          # barra consecutiva, apre alla chiusura di prima, spread uguale
         ",1,4,,4,5",
@@ -43,11 +43,48 @@ def test_codifica_is_the_documented_format():
 def test_decodifica_gives_back_the_bars():
     info, b = mt5data.decodifica(_testo())
     assert info == {"simbolo": "XAUUSD", "anno": 2025, "broker": "XAUUSD.r", "point": 0.01, "digits": 2,
-                    "ora": "server", "formato": "dt,o,h,l,c,s", "versione": "1"}
+                    "ora": "server", "periodo": "M1", "formato": "dt,o,h,l,c,s", "versione": "2"}
     assert list(b.index.values.astype("datetime64[m]").astype(np.int64)) == BARRE["minuti"]
     for k in "ohlc":
         assert list(b[k]) == BARRE[k]
     assert list(b["spread"]) == BARRE["s"]
+
+
+def test_file_della_versione_1_sono_barre_da_1_minuto():
+    vecchio = _testo().replace(b" periodo=M1", b"").replace(b"versione=2", b"versione=1")
+    info, b = mt5data.decodifica(vecchio)
+    assert info["periodo"] == "M1" and info["versione"] == "1"
+    assert list(b["c"]) == BARRE["c"]
+
+
+def _testo_h1(anno=2025):
+    ore = [T0 - T0 % 60 + 60 * k for k in (0, 1, 2, 5)]              # barre da 1 ora (in minuti dal 1970)
+    return mt5data.codifica("SPFUT", anno, "S&P.fut", 0.01, 2, np.array(ore),
+                            *(np.array(BARRE[k]) for k in ("o", "h", "l", "c", "s")), periodo="H1")
+
+
+def test_barre_da_1_ora_in_h1z_e_csv(tmp_path):
+    t = _testo_h1()
+    assert t.decode().splitlines()[0].endswith("periodo=H1 formato=dt,o,h,l,c,s versione=2")
+    assert t.decode().splitlines()[2].startswith("59,")             # un'ora dopo: 59 minuti "mancanti"
+    with open(tmp_path / "SPFUT.h1z", "wb") as f:
+        z = _deflate_grezzo(t)
+        f.write(f"Z 2025 {len(t)} {len(z)}\n".encode() + z)
+    (tmp_path / "SPFUT_H1_2025.csv").write_bytes(t)                    # stessi dati senza compressione
+    (tmp_path / "XAUUSD_2025.csv").write_bytes(_testo())              # un file M1 nella stessa cartella
+    a = mt5data.leggi_simbolo(tmp_path, "SPFUT", "H1")
+    assert (a.broker, a.periodo, len(a.barre)) == ("S&P.fut", "H1", 4)
+    assert (a.barre.index[1] - a.barre.index[0]) == pd.Timedelta(hours=1)
+    (tmp_path / "SPFUT.h1z").unlink()
+    b = mt5data.leggi_simbolo(tmp_path, "SPFUT", "H1")
+    pd.testing.assert_frame_equal(a.barre, b.barre)
+    assert mt5data.simboli_salvati(tmp_path, "H1") == ["SPFUT"]
+    assert mt5data.simboli_salvati(tmp_path) == ["XAUUSD"]
+    with pytest.raises(FileNotFoundError):
+        mt5data.leggi_simbolo(tmp_path, "SPFUT")                       # non ci sono barre M1 di SPFUT
+    (tmp_path / "SPFUT.m1z").write_bytes(f"P 2025 {len(t)} {len(t)}\n".encode() + t)
+    with pytest.raises(ValueError):
+        mt5data.leggi_simbolo(tmp_path, "SPFUT")                       # barre H1 in un file M1
 
 
 def test_decomprimi_accepts_every_likely_mt5_format():

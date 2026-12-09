@@ -10,7 +10,13 @@ con zlib. Poi controlla che:
   3. spread dei tick, sessioni e commissioni nel file info siano quelli attesi;
   4. con la compressione spenta, o se la compressione non funziona, escano i CSV per anno con gli
      stessi dati; con una compressione "con intestazione" il lettore funzioni lo stesso;
-  5. con 'Barre max nel grafico' troppo basso lo script si fermi con l'avviso e non scriva nulla.
+  5. con 'Barre max nel grafico' troppo basso lo script si fermi con l'avviso e non scriva nulla;
+  6. con le barre da 1 ora (H1) e l'elenco nel file lista.txt: nomi esatti del broker ("S&P.fut"),
+     CFD a pronti preferiti a quelli sui future per i nomi generici, file .h1z identici ai dati,
+     nessuna attesa inutile quando la prima barra arriva dopo la data del server, simboli tolti
+     dal Market Watch alla fine se prima non c'erano; senza lista.txt lo script si ferma con l'avviso;
+     lista.txt si legge anche se salvato in UTF-8 con BOM, in "Unicode" (UTF-16), con il fine riga
+     dei vecchi Mac (solo CR) o su una riga sola con le virgole.
 
 Non sostituisce MT5: lo scaricamento vero, i tempi e il formato esatto di CryptEncode restano da
 verificare sul terminale (per questo il lettore Python prova più formati di compressione).
@@ -56,7 +62,7 @@ struct RDeal { std::string sym; double vol, comm, fee; int type; };
 struct RSym {
   std::string name, desc, base_ccy, profit_ccy;
   double point = 0.01, swap_long = 0, swap_short = 0; int digits = 2, visible = 1, custom = 0, trade_mode = 4;
-  long expiration = 0;
+  long expiration = 0, server_first = 0;
   std::vector<MqlRates> bars; std::vector<MqlTick> ticks; std::vector<RSess> sess;
   size_t loaded = 0; int pending = 0; std::map<long long, int> asked;
 };
@@ -68,7 +74,10 @@ static datetime R_now = 0;
 static int R_crypt = 1;          // 0 = CryptEncode non funziona, 1 = deflate grezzo con chiave {1,0,0,0}, 2 = sempre zlib
 static size_t R_chunk = 5000;    // barre che arrivano a ogni richiesta di storico piu' vecchio
 static long R_sleep_ms = 0;
+static int R_tf = 1;             // periodo che lo script deve chiedere (valori dello stub: M1 = 1, H1 = 3, D1 = 4)
+static int R_tf_bad = 0;         // richieste con un altro periodo
 static RSym* R_find(const std::string& n) { for (auto& s : R_syms) if (s.name == n) return &s; return nullptr; }
+static void R_tf_check(ENUM_TIMEFRAMES tf) { if ((int)tf != R_tf) R_tf_bad++; }
 
 template <typename T> T R_arg(T v) { return v; }
 inline const char* R_arg(const std::string& s) { return s.c_str(); }
@@ -77,7 +86,7 @@ template <typename... A> std::string R_StringFormat(const std::string& f, A... a
 template <typename... A> void R_Print(A... a) { std::ostringstream o; (o << ... << a); std::cout << "PRINT " << o.str() << "\n"; }
 template <typename... A> void R_Alert(A... a) { std::ostringstream o; (o << ... << a); std::cout << "ALERT " << o.str() << "\n"; }
 
-bool SymbolSelect(const string& s, bool sel) { return R_find(s) != nullptr; }
+bool SymbolSelect(const string& s, bool sel) { RSym* r = R_find(s); if (!r) return false; r->visible = sel ? 1 : 0; return true; }
 int SymbolsTotal(bool selected) { return (int)R_syms.size(); }
 string SymbolName(int pos, bool selected) { return pos >= 0 && pos < (int)R_syms.size() ? R_syms[pos].name : ""; }
 double SymbolInfoDouble(const string& s, ENUM_SYMBOL_INFO_DOUBLE p) {
@@ -114,13 +123,13 @@ bool SymbolInfoSessionTrade(const string& s, ENUM_DAY_OF_WEEK d, uint idx, datet
 // storico: all'inizio il terminale ha solo le ultime 1000 barre; le richieste di barre piu'
 // vecchie fanno arrivare R_chunk barre alla volta (la prima richiesta torna -1, come in MT5)
 bool SeriesInfoInteger(const string& s, ENUM_TIMEFRAMES tf, ENUM_SERIES_INFO_INTEGER p, long& v) {
-  RSym* r = R_find(s); if (!r || r->bars.empty()) return false;
-  if (p == SERIES_SERVER_FIRSTDATE) { v = (long)r->bars.front().time; return true; }
+  R_tf_check(tf); RSym* r = R_find(s); if (!r || r->bars.empty()) return false;
+  if (p == SERIES_SERVER_FIRSTDATE) { v = r->server_first ? r->server_first : (long)r->bars.front().time; return true; }
   if (p == SERIES_FIRSTDATE) { v = r->loaded ? (long)r->bars[r->bars.size() - r->loaded].time : 0; return true; }
   v = (long)r->loaded; return true; }
-int Bars(const string& s, ENUM_TIMEFRAMES tf) { RSym* r = R_find(s); return r ? (int)r->loaded : 0; }
+int Bars(const string& s, ENUM_TIMEFRAMES tf) { R_tf_check(tf); RSym* r = R_find(s); return r ? (int)r->loaded : 0; }
 int CopyTime(const string& s, ENUM_TIMEFRAMES tf, int start, int count, MqlArray<datetime>& out) {
-  RSym* r = R_find(s); if (!r) return -1;
+  R_tf_check(tf); RSym* r = R_find(s); if (!r) return -1;
   size_t n = r->bars.size();
   if ((size_t)start + count > r->loaded && r->loaded < n && r->loaded < (size_t)R_maxbars) {
     if (r->pending == 0) { r->pending = 1; return -1; }
@@ -131,7 +140,7 @@ int CopyTime(const string& s, ENUM_TIMEFRAMES tf, int start, int count, MqlArray
   for (int i = 0; i < k; i++) out.v[i] = r->bars[n - 1 - (start + k - 1 - i)].time;   // dalla piu' vecchia
   return k; }
 int CopyRates(const string& s, ENUM_TIMEFRAMES tf, datetime from, datetime to, MqlArray<MqlRates>& out) {
-  RSym* r = R_find(s); if (!r) return -1;
+  R_tf_check(tf); RSym* r = R_find(s); if (!r) return -1;
   if (r->asked[from]++ == 0) return -1;   // la prima richiesta fa solo partire la costruzione della serie
   size_t n = r->bars.size(), first = n - r->loaded;
   out.v.clear();
@@ -183,6 +192,26 @@ int FileOpen(const string& n, int flags, short delimiter) {
   FILE* f = std::fopen(R_path(n).c_str(), (flags & FILE_WRITE) ? "wb" : "rb"); if (!f) return INVALID_HANDLE;
   int h = R_next++; R_files[h] = f; return h; }
 void FileClose(int h) { if (R_files.count(h)) { std::fclose(R_files[h]); R_files.erase(h); } }
+unsigned long FileSize(int h) { if (!R_files.count(h)) return 0; FILE* f = R_files[h]; long p = std::ftell(f);
+  std::fseek(f, 0, 2 /* fine del file */); long n = std::ftell(f); std::fseek(f, p, 0); return (unsigned long)n; }
+template <typename T> uint FileReadArray(int h, MqlArray<T>& a, int start, int count) {
+  if (!R_files.count(h) || count < 0) return 0;
+  std::vector<T> tmp((size_t)count); size_t n = std::fread(tmp.data(), sizeof(T), (size_t)count, R_files[h]);
+  if (a.v.size() < (size_t)start + n) a.v.resize((size_t)start + n);
+  for (size_t i = 0; i < n; i++) a.v[start + i] = tmp[i];
+  return (uint)n; }
+// come MT5: copia 'count' byte (o fino alla fine) e si ferma al primo 0. Qui le stringhe restano in UTF-8.
+string CharArrayToString(const MqlArray<uchar>& a, int start, int count, uint cp) { std::string s;
+  int end = count < 0 ? (int)a.v.size() : std::min((int)a.v.size(), start + count);
+  for (int i = start; i < end && a.v[i] != 0; i++) s += (char)a.v[i];
+  return s; }
+string ShortArrayToString(const MqlArray<ushort>& a, int start, int count) { std::string s;
+  int end = count < 0 ? (int)a.v.size() : std::min((int)a.v.size(), start + count);
+  for (int i = start; i < end; i++) { unsigned c = a.v[i]; if (c == 0) break;
+    if (c < 0x80) s += (char)c;
+    else if (c < 0x800) { s += (char)(0xC0 | (c >> 6)); s += (char)(0x80 | (c & 0x3F)); }
+    else { s += (char)(0xE0 | (c >> 12)); s += (char)(0x80 | ((c >> 6) & 0x3F)); s += (char)(0x80 | (c & 0x3F)); } }
+  return s; }
 template <typename T> uint FileWriteArray(int h, const MqlArray<T>& a, uint start, uint count) {
   if (!R_files.count(h)) return 0;
   uint n = count == (uint)WHOLE_ARRAY ? (uint)a.v.size() - start : count;
@@ -234,12 +263,13 @@ double MathCeil(double x) { return std::ceil(x); }
 
 MAIN = r'''
 int main(int argc, char** argv) {
-  // argomenti: specifica, cartella di uscita, barre max, ora del server, compressione (0/1/2)
+  // argomenti: specifica, cartella di uscita, barre max, ora del server, compressione (0/1/2), periodo
   R_out = argv[2]; R_maxbars = std::atoi(argv[3]); R_now = std::atoll(argv[4]); R_crypt = std::atoi(argv[5]);
+  R_tf = std::atoi(argv[6]);
   std::ifstream in(argv[1]); std::string tag;
   while (in >> tag) {
     if (tag == "SYM") { RSym s; in >> s.name >> s.point >> s.digits >> s.visible >> s.custom >> s.expiration
-                         >> s.trade_mode >> s.base_ccy >> s.profit_ccy >> s.swap_long >> s.swap_short;
+                         >> s.trade_mode >> s.base_ccy >> s.profit_ccy >> s.swap_long >> s.swap_short >> s.server_first;
                          std::getline(in, s.desc); StringTrimLeft(s.desc); R_syms.push_back(s); }
     else if (tag == "B") { MqlRates b = {}; in >> b.time >> b.open >> b.high >> b.low >> b.close >> b.spread;
                            R_syms.back().bars.push_back(b); }
@@ -250,6 +280,8 @@ int main(int argc, char** argv) {
   }
   for (auto& s : R_syms) s.loaded = std::min<size_t>(s.bars.size(), 1000);
   OnStart();
+  for (auto& s : R_syms) std::cout << "VISIBILE " << s.name << " " << s.visible << "\n";
+  std::cout << "PERIODO_SBAGLIATO " << R_tf_bad << "\n";
   std::cout << "FINE attese_ms " << R_sleep_ms << "\n";
   return 0;
 }
@@ -337,7 +369,7 @@ def specifica(path: Path) -> dict:
     dati, tick = {}, {}
     with open(path, "w") as f:
         for k, (nome, pt, dg, vis, cus, scad, modo, vb, vp, desc, prezzo) in enumerate(SIMBOLI):
-            f.write(f"SYM {nome} {pt!r} {dg} {vis} {cus} {scad} {modo} {vb} {vp} {-1.5 * k!r} {0.25 * k!r} {desc}\n")
+            f.write(f"SYM {nome} {pt!r} {dg} {vis} {cus} {scad} {modo} {vb} {vp} {-1.5 * k!r} {0.25 * k!r} 0 {desc}\n")
             if prezzo is None:
                 continue
             b = barre_finte(k + 1, int(round(prezzo / pt)))
@@ -378,9 +410,10 @@ def build(inputs: dict[str, str], workdir: Path, name: str) -> Path:
     return exe
 
 
-def run(exe: Path, spec: Path, out: Path, maxbars: int = 100_000_000, crypt: int = 1) -> str:
+def run(exe: Path, spec: Path, out: Path, maxbars: int = 100_000_000, crypt: int = 1, tf: int = 1) -> str:
+    """Avvia il finto terminale. tf = periodo che lo script deve chiedere (stub: M1 = 1, H1 = 3, D1 = 4)."""
     out.mkdir(parents=True, exist_ok=True)
-    res = subprocess.run([str(exe), str(spec), str(out), str(maxbars), str(ORA), str(crypt)],
+    res = subprocess.run([str(exe), str(spec), str(out), str(maxbars), str(ORA), str(crypt), str(tf)],
                          capture_output=True, text=True, timeout=600)
     if res.returncode != 0:
         print(res.stdout[-3000:], res.stderr[-3000:])
@@ -512,14 +545,162 @@ def controlla_info(cartella: Path, dati: dict, compresso: bool) -> list[str]:
     return errori
 
 
+# ----------------------------------------------------------------------------- barre da 1 ora (H1)
+
+DA_H1 = "2023.11.01"
+TF_H1 = 3                       # PERIOD_H1 nello stub
+# (nome, point, digits, visibile, descrizione, prezzo, primo giorno, data del server a mezzanotte)
+SIMBOLI_H1 = [
+    ("S&P.fut", 0.01, 2, 1, "S&P 500 index future", 5000.0, "2023-10-02", False),
+    ("US500", 0.01, 2, 0, "S&P 500 index cash", 4990.0, "2023-10-02", False),
+    ("NAS100.fut", 0.01, 2, 1, "Nasdaq 100 index future", 18000.0, "2023-10-02", False),
+    ("US100", 0.01, 2, 0, "US Tech 100 index cash", 17950.0, "2023-10-02", False),
+    ("EURUSD", 0.00001, 5, 1, "Euro vs US Dollar", 1.08, "2023-10-02", False),
+    ("COPPER.fut", 0.0001, 4, 0, "Copper", 4.1, "2024-03-05", True),   # storia che parte dopo
+    ("XAUUSD", 0.01, 2, 0, "Gold", 2000.0, "2023-10-02", False),                     # non e' nell'elenco
+]
+LISTA = "# elenco di prova\nS&P.fut\nUS500, NAS100\n\nCOPPER.fut\r\neurusd\nNONESISTE.fut\n"
+ATTESI_H1 = {"SPFUT": "S&P.fut", "US500": "US500", "NAS100": "US100", "COPPERFUT": "COPPER.fut", "EURUSD": "EURUSD"}
+# lo stesso elenco (US500 ed EURUSD) salvato in modi diversi, per esempio dal Blocco note di Windows
+VARIANTI_LISTA = [
+    ("UTF-8 con BOM", "﻿# note\r\nUS500   # indice\r\n\r\n  eurusd\r\n", "utf-8"),
+    ("Unicode (UTF-16)", "﻿# note\r\nUS500\r\neurusd\r\n", "utf-16-le"),
+    ("fine riga \\r", "# note\rUS500\reurusd", "ascii"),
+    ("una riga con virgole", "US500, eurusd", "ascii"),
+]
+VISIBILI_ALLA_FINE = {"S&P.fut": 1, "US500": 0, "NAS100.fut": 1, "US100": 0, "EURUSD": 1, "COPPER.fut": 0,
+                      "XAUUSD": 0}
+
+
+def barre_h1(seed: int, punti_inizio: int, primo_giorno: str) -> pd.DataFrame:
+    """Barre da 1 ora lun-ven dalle 01:00 del primo giorno, con qualche ora mancante."""
+    rng = np.random.default_rng(seed)
+    t = pd.date_range(primo_giorno + " 01:00", FINE, freq="1h", inclusive="left")
+    t = t[t.dayofweek < 5]
+    t = t[np.r_[True, rng.random(t.size - 1) > 0.02]]
+    n = t.size
+    corpo = rng.integers(-400, 401, n)
+    o = punti_inizio + np.cumsum(np.r_[0, corpo[:-1]]) + np.where(rng.random(n) < 0.2, rng.integers(-5, 6, n), 0)
+    c = o + corpo
+    h = np.maximum(o, c) + rng.integers(0, 200, n)
+    l = np.minimum(o, c) - rng.integers(0, 200, n)
+    s = rng.integers(5, 40, n)
+    return pd.DataFrame({"minuti": t.values.astype("datetime64[m]").astype(np.int64), "o": o, "h": h, "l": l,
+                         "c": c, "s": s})
+
+
+def specifica_h1(path: Path) -> dict:
+    dati, tick = {}, {}
+    with open(path, "w") as f:
+        for k, (nome, pt, dg, vis, desc, prezzo, giorno, mezzanotte) in enumerate(SIMBOLI_H1):
+            primo_server = ts(giorno.replace("-", ".")) if mezzanotte else 0
+            f.write(f"SYM {nome} {pt!r} {dg} {vis} 0 0 4 USD USD -1.0 0.5 {primo_server} {desc}\n")
+            b = barre_h1(50 + k, int(round(prezzo / pt)), giorno)
+            dati[nome] = b
+            for r in b.itertuples(index=False):
+                f.write(f"B {r.minuti * 60} {r.o * pt!r} {r.h * pt!r} {r.l * pt!r} {r.c * pt!r} {r.s}\n")
+            if nome == "S&P.fut":
+                tk = tick_finti(7, pt, prezzo)
+                tick[nome] = tk
+                for r in tk.itertuples(index=False):
+                    f.write(f"T {r.ms} {r.bid!r} {r.ask!r}\n")
+    return {"barre": dati, "tick": tick}
+
+
+def prova_h1(td: Path) -> list[str]:
+    errori = []
+    spec = td / "terminale_h1.txt"
+    dati = specifica_h1(spec)
+    exe = build({"InpPeriodo": "PERIOD_H1", "InpSuffisso": '""', "InpCorrezioni": '""', "InpDa": f"D'{DA_H1}'",
+                 "InpA": f"D'{A}'", "InpGiorniTick": str(GIORNI_TICK), "InpComprimi": "true"}, td, "esporta_h1")
+    out = td / "uscita_h1"
+    (out / "Esporta").mkdir(parents=True)
+    (out / "Esporta" / "lista.txt").write_bytes(LISTA.encode("ascii"))
+    log = run(exe, spec, out, tf=TF_H1)
+    cartella = out / "Esporta"
+    if "ALERT EsportaDati FINITO: 5 simboli su 6" not in log:
+        errori.append("H1: messaggio finale mancante")
+    if "PERIODO_SBAGLIATO 0" not in log:
+        errori.append("H1: lo script ha chiesto barre di un altro periodo")
+    attese_ms = int(re.search(r"FINE attese_ms (\d+)", log).group(1))
+    if attese_ms > 60_000:
+        errori.append(f"H1: {attese_ms / 1000:.0f} secondi di attesa (la prima barra dopo la data del server?)")
+    visibili = dict((m.group(1), int(m.group(2))) for m in re.finditer(r"VISIBILE (\S+) (\d)", log))
+    if visibili != VISIBILI_ALLA_FINE:
+        errori.append(f"H1: Market Watch alla fine {visibili}")
+    da, a = ts(DA_H1), ts(A)
+    for base, nome in ATTESI_H1.items():
+        try:
+            serie = mt5data.leggi_simbolo(cartella, base, "H1")
+        except (OSError, ValueError) as e:
+            errori.append(f"H1 {base}: non si legge ({e})")
+            continue
+        b = dati["barre"][nome]
+        att = b[(b.minuti * 60 >= da) & (b.minuti * 60 <= a)].reset_index(drop=True)
+        got = serie.barre
+        minuti = got.index.values.astype("datetime64[m]").astype(np.int64)
+        if (serie.broker, serie.periodo) != (nome, "H1"):
+            errori.append(f"H1 {base}: {serie.broker} {serie.periodo}")
+        if not (len(got) == len(att) and np.array_equal(minuti, att.minuti.to_numpy())
+                and all(np.array_equal(got[k].to_numpy(), att[k].to_numpy()) for k in "ohlc")):
+            errori.append(f"H1 {base}: barre diverse ({len(got)} lette, {len(att)} attese)")
+            continue
+        pt, dg = next((x[1], x[2]) for x in SIMBOLI_H1 if x[0] == nome)
+        anni = pd.to_datetime(att.minuti * 60, unit="s").dt.year.to_numpy()
+        for _, anno, testo in mt5data.blocchi(cartella / f"{base}.h1z"):
+            x = att[anni == anno]
+            if testo != mt5data.codifica(base, anno, nome, pt, dg, x.minuti, x.o, x.h, x.l, x.c, x.s, "H1"):
+                errori.append(f"H1 {base} {anno}: testo diverso dalla codifica Python")
+    if mt5data.simboli_salvati(cartella, "H1") != sorted(ATTESI_H1) or mt5data.simboli_salvati(cartella):
+        errori.append(f"H1: file salvati {sorted(p.name for p in cartella.iterdir())}")
+    info = mt5data.leggi_info(cartella)
+    g = info["generale"][-1]
+    if (g.get("periodo"), g.get("elenco"), g.get("non_trovati", "").split()) != ("H1", "lista.txt", ["NONESISTEFUT"]):
+        errori.append(f"H1: generale {g}")
+    sim = info["simboli"].set_index("nostro")
+    if dict(sim["broker"]) != ATTESI_H1:
+        errori.append(f"H1: nomi trovati {dict(sim['broker'])}")
+    rame = sim.loc["COPPERFUT"]
+    if rame.nota != "" or rame.prima_barra != "2024.03.05 01:00":
+        errori.append(f"H1: rame nota={rame.nota!r} prima barra {rame.prima_barra}")
+    st = info["spread_tick"]
+    got = st[st.simbolo == "SPFUT"].reset_index(drop=True)
+    exp = spread_atteso(dati["tick"]["S&P.fut"], dati["barre"]["S&P.fut"], 0.01)
+    if len(got) != len(exp) or not np.array_equal(got["tick"].to_numpy(np.int64), exp["tick"].to_numpy(np.int64)) \
+            or not np.allclose(got["media_barre"].to_numpy(float), exp["media_barre"].to_numpy(float)):
+        errori.append("H1: spread dei tick o delle barre diversi")
+    print(f"{'barre da 1 ora con lista.txt':34s} {'ok' if not errori else 'ERRORI'}  "
+          f"({len(list(cartella.iterdir()))} file, attese {attese_ms / 1000:.0f} s)")
+
+    senza = td / "uscita_senza_lista"
+    log = run(exe, spec, senza, tf=TF_H1)
+    fermo = "ALERT EsportaDati: non trovo il file lista.txt" in log and not (senza / "Esporta").exists()
+    print(f"{'senza lista.txt':34s} {'ok' if fermo else 'ERRORI'}")
+    if not fermo:
+        errori.append("senza lista.txt lo script non si ferma con l'avviso")
+
+    for k, (nome, testo, codifica) in enumerate(VARIANTI_LISTA):
+        o = td / f"uscita_lista_{k}"
+        (o / "Esporta").mkdir(parents=True)
+        (o / "Esporta" / "lista.txt").write_bytes(testo.encode(codifica))
+        log = run(exe, spec, o, tf=TF_H1)
+        ok = ("ALERT EsportaDati FINITO: 2 simboli su 2" in log and "PRINT US500 -> US500 (file US500.h1z)" in log
+              and "PRINT eurusd -> EURUSD (file EURUSD.h1z)" in log)
+        print(f"{'lista.txt ' + nome:34s} {'ok' if ok else 'ERRORI'}")
+        if not ok:
+            errori.append(f"lista.txt {nome}: elenco letto male")
+    return errori
+
+
 def main() -> int:
     errori: list[str] = []
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
         spec = td / "terminale.txt"
         dati = specifica(spec)
-        comuni = {"InpSimboli": f'"{ELENCO}"', "InpSuffisso": '".r"', "InpCorrezioni": '"NAS100=Nasdaq.cash"',
-                  "InpDa": f"D'{DA}'", "InpA": f"D'{A}'", "InpGiorniTick": str(GIORNI_TICK)}
+        comuni = {"InpSimboli": f'"{ELENCO}"', "InpPeriodo": "PERIOD_M1", "InpSuffisso": '".r"',
+                  "InpCorrezioni": '"NAS100=Nasdaq.cash"', "InpDa": f"D'{DA}'", "InpA": f"D'{A}'",
+                  "InpGiorniTick": str(GIORNI_TICK)}
         exe_z = build({**comuni, "InpComprimi": "true"}, td, "esporta_z")
         exe_p = build({**comuni, "InpComprimi": "false"}, td, "esporta_p")
 
@@ -532,6 +713,8 @@ def main() -> int:
             log = run(exe, spec, out, crypt=crypt)
             if "ALERT EsportaDati FINITO: 7 simboli su 9" not in log:
                 errori.append(f"{nome}: messaggio finale mancante")
+            if "PERIODO_SBAGLIATO 0" not in log:
+                errori.append(f"{nome}: lo script ha chiesto barre di un altro periodo")
             e = controlla_barre(out / "Esporta", dati["barre"], modo) + controlla_info(out / "Esporta", dati, compresso)
             errori += [f"{nome}: {x}" for x in e]
             mb = sum(p.stat().st_size for p in (out / "Esporta").iterdir()) / 1e6
@@ -543,6 +726,8 @@ def main() -> int:
         print(f"{'Barre max troppo basso':34s} {'ok' if fermo else 'ERRORI'}")
         if not fermo:
             errori.append("con Barre max troppo basso lo script non si ferma")
+
+        errori += prova_h1(td)
 
     for e in errori:
         print("ERRORE:", e)

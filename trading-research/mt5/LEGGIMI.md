@@ -99,8 +99,8 @@ imposta il target a 5; sul conto finanziato a 0.
 
 ## Nomi dei simboli
 
-Ogni broker usa nomi diversi. Ad esempio su Axi l'oro è `XAUUSD.pro`, altrove `GOLD`,
-`US500.cash` o `SPX500`.
+Ogni broker usa nomi diversi. Ad esempio l'oro può chiamarsi `XAUUSD`, `XAUUSD.pro` o `GOLD`, e
+l'S&P 500 `US500`, `US500.cash` o `SPX500`.
 
 1. Apri la **Finestra Quotazioni**, poi tasto destro → **Simboli**, e cerca i nomi esatti.
 2. Scrivili in `InpSymbols` separati da virgola. Se hanno tutti lo stesso suffisso (es.

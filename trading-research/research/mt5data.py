@@ -1,13 +1,16 @@
 """Legge i file salvati in MetaTrader 5 dallo script mt5/EsportaDati.mq5.
 
-File dei prezzi, uno per simbolo della ricerca (XAUUSD, US500, ...):
-- compresso: ``<SIMBOLO>.m1z``, una fila di blocchi (uno per anno). Ogni blocco è una riga di testa
-  ``"<modo> <anno> <byte del testo> <byte del blocco>\\n"`` seguita dai byte del blocco:
-  modo ``Z`` = testo compresso con CryptEncode(CRYPT_ARCH_ZIP), modo ``P`` = testo non compresso;
-- non compresso (se in MT5 la compressione non va): ``<SIMBOLO>_<anno>.csv``, un testo per anno.
+File dei prezzi, uno per simbolo della ricerca (XAUUSD, US500, SPFUT per "S&P.fut", ...) e per periodo
+delle barre (M1 = 1 minuto, H1 = 1 ora, D1 = 1 giorno):
+- compresso: ``<SIMBOLO>.m1z`` (o ``.h1z``, ``.d1z``), una fila di blocchi (uno per anno). Ogni blocco è
+  una riga di testa ``"<modo> <anno> <byte del testo> <byte del blocco>\\n"`` seguita dai byte del
+  blocco: modo ``Z`` = testo compresso con CryptEncode(CRYPT_ARCH_ZIP), modo ``P`` = testo non compresso;
+- non compresso (se in MT5 la compressione non va): ``<SIMBOLO>_<anno>.csv`` (M1) oppure
+  ``<SIMBOLO>_<PERIODO>_<anno>.csv``, un testo per anno.
 
-Il testo di un anno ha una riga di commento (``# SIMBOLO ANNO broker=... point=... digits=...``) e
-poi una riga per ogni barra da 1 minuto, ``dt,o,h,l,c,s`` (vedi :func:`codifica`).
+Il testo di un anno ha una riga di commento (``# SIMBOLO ANNO broker=... point=... digits=...
+periodo=...``) e poi una riga per ogni barra, ``dt,o,h,l,c,s`` (vedi :func:`codifica`). I file della
+versione 1 dello script non hanno ``periodo``: sono barre da 1 minuto.
 
 Le caratteristiche dei simboli (costi, sessioni, spread dei tick, nomi del broker) sono nei file
 ``info_AAAAMMGG_HHMM.txt`` (uno per ogni volta che lo script è stato avviato).
@@ -26,7 +29,8 @@ import numpy as np
 import pandas as pd
 
 COLONNE = ("dt", "o", "h", "l", "c", "s")
-VERSIONE = "1"
+VERSIONE = "2"
+PERIODI = {"M1": ".m1z", "H1": ".h1z", "D1": ".d1z"}
 
 
 # ----------------------------------------------------------------------------- formato del testo
@@ -39,7 +43,7 @@ def dec(v: float) -> str:
 
 def codifica(simbolo: str, anno: int, broker: str, point: float, digits: int,
              minuti: np.ndarray, o: np.ndarray, h: np.ndarray, l: np.ndarray, c: np.ndarray,
-             s: np.ndarray) -> bytes:
+             s: np.ndarray, periodo: str = "M1") -> bytes:
     """Testo di un anno, identico a quello scritto da Codifica() nello script MT5.
 
     ``minuti`` = ora della barra in minuti dal 1970 (ora del server); prezzi in punti interi;
@@ -57,7 +61,7 @@ def codifica(simbolo: str, anno: int, broker: str, point: float, digits: int,
         return "" if v == 0 else str(v)
 
     righe = [f"# {simbolo} {anno} broker={broker} point={dec(point)} digits={digits} ora=server "
-             f"formato=dt,o,h,l,c,s versione={VERSIONE}\n"]
+             f"periodo={periodo} formato=dt,o,h,l,c,s versione={VERSIONE}\n"]
     pt, pc, ps = -1, 0, 0
     for t_, o_, h_, l_, c_, s_ in zip(*(np.asarray(x, dtype=np.int64).tolist() for x in (minuti, o, h, l, c, s))):
         righe.append(f"{f(t_ - pt - 1)},{f(o_ - pc)},{f(h_ - o_)},{f(o_ - l_)},{f(c_ - o_)},{f(s_ - ps)}\n")
@@ -75,6 +79,7 @@ def testata(testo: bytes) -> dict:
         info[k] = v
     info["point"] = float(info["point"])
     info["digits"] = int(info["digits"])
+    info.setdefault("periodo", "M1")
     return info
 
 
@@ -125,7 +130,7 @@ def decomprimi(dati: bytes, attesi: int | None = None) -> bytes:
 
 
 def blocchi(path: str | Path) -> list[tuple[str, int, bytes]]:
-    """Blocchi di un file ``.m1z``: [(modo, anno, testo)]."""
+    """Blocchi di un file ``.m1z`` (o ``.h1z``, ``.d1z``): [(modo, anno, testo)]."""
     raw = Path(path).read_bytes()
     out, pos = [], 0
     while pos < len(raw):
@@ -147,12 +152,13 @@ def blocchi(path: str | Path) -> list[tuple[str, int, bytes]]:
 
 @dataclass
 class Serie:
-    """Barre da 1 minuto di un simbolo, come salvate dal broker."""
+    """Barre di un simbolo (da 1 minuto, 1 ora o 1 giorno), come salvate dal broker."""
     simbolo: str
     broker: str
     point: float
     digits: int
     barre: pd.DataFrame = field(repr=False)
+    periodo: str = "M1"
 
     def prezzi(self) -> pd.DataFrame:
         """Barre con i prezzi veri (open, high, low, close) e lo spread in prezzo (spread_px)."""
@@ -163,36 +169,51 @@ class Serie:
         return out
 
 
-def testi(cartella: str | Path, simbolo: str) -> list[bytes]:
-    """Tutti i testi annuali di un simbolo: dal file .m1z se c'è, altrimenti dai .csv."""
+def _csv(cartella: Path, simbolo: str, periodo: str) -> list[Path]:
+    """File CSV di un simbolo per un periodo: ``X_2024.csv`` (M1) o ``X_H1_2024.csv``."""
+    if periodo == "M1":
+        return sorted(p for p in cartella.glob(f"{simbolo}_*.csv") if p.stem.rsplit("_", 1)[0] == simbolo)
+    return sorted(cartella.glob(f"{simbolo}_{periodo}_*.csv"))
+
+
+def testi(cartella: str | Path, simbolo: str, periodo: str = "M1") -> list[bytes]:
+    """Tutti i testi annuali di un simbolo: dal file compresso se c'è, altrimenti dai .csv."""
     cartella = Path(cartella)
-    z = cartella / f"{simbolo}.m1z"
+    z = cartella / f"{simbolo}{PERIODI[periodo]}"
     if z.exists():
         return [t for _, _, t in blocchi(z)]
-    return [p.read_bytes() for p in sorted(cartella.glob(f"{simbolo}_*.csv"))]
+    return [p.read_bytes() for p in _csv(cartella, simbolo, periodo)]
 
 
-def leggi_simbolo(cartella: str | Path, simbolo: str) -> Serie:
+def leggi_simbolo(cartella: str | Path, simbolo: str, periodo: str = "M1") -> Serie:
     """Legge tutte le barre di un simbolo (tutti gli anni), in ordine di tempo."""
     parti, info = [], None
-    for testo in testi(cartella, simbolo):
+    for testo in testi(cartella, simbolo, periodo):
         i, b = decodifica(testo)
-        if info is not None and (i["broker"], i["point"], i["digits"]) != (info["broker"], info["point"], info["digits"]):
+        chiave = (i["broker"], i["point"], i["digits"], i["periodo"])
+        if info is not None and chiave != (info["broker"], info["point"], info["digits"], info["periodo"]):
             raise ValueError(f"{simbolo}: file di esportazioni diverse mescolati")
+        if i["periodo"] != periodo:
+            raise ValueError(f"{simbolo}: barre {i['periodo']} in un file {periodo}")
         info = i
         parti.append(b)
     if info is None:
-        raise FileNotFoundError(f"nessun file per {simbolo} in {cartella}")
+        raise FileNotFoundError(f"nessun file {periodo} per {simbolo} in {cartella}")
     barre = pd.concat(parti).sort_index(kind="stable")
     barre = barre[~barre.index.duplicated(keep="last")]
-    return Serie(simbolo, info["broker"], info["point"], info["digits"], barre)
+    return Serie(simbolo, info["broker"], info["point"], info["digits"], barre, periodo)
 
 
-def simboli_salvati(cartella: str | Path) -> list[str]:
-    """Simboli della ricerca che hanno un file di prezzi nella cartella."""
+def simboli_salvati(cartella: str | Path, periodo: str = "M1") -> list[str]:
+    """Simboli della ricerca che hanno un file di prezzi del periodo nella cartella."""
     cartella = Path(cartella)
-    nomi = {p.stem for p in cartella.glob("*.m1z")}
-    nomi |= {p.stem.rsplit("_", 1)[0] for p in cartella.glob("*_*.csv")}
+    nomi = {p.stem for p in cartella.glob(f"*{PERIODI[periodo]}")}
+    for p in cartella.glob("*_*.csv"):
+        parti = p.stem.split("_")
+        if periodo == "M1" and len(parti) >= 2 and parti[-1].isdigit() and parti[-2] not in PERIODI:
+            nomi.add("_".join(parti[:-1]))
+        elif periodo != "M1" and len(parti) >= 3 and parti[-2] == periodo and parti[-1].isdigit():
+            nomi.add("_".join(parti[:-2]))
     return sorted(nomi)
 
 

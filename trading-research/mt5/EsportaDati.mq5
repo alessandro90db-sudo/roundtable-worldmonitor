@@ -1,30 +1,30 @@
 //+------------------------------------------------------------------+
 //|                                                  EsportaDati.mq5 |
-//|  Script: salva i prezzi a 1 minuto (M1) e i costi dei simboli    |
-//|  in file compatti, da inviare per la ricerca.                    |
+//|  Script: salva i prezzi (barre da 1 minuto, 1 ora o 1 giorno)    |
+//|  e i costi dei simboli in file compatti, per la ricerca.         |
 //|  Legge solo prezzi e caratteristiche dei simboli. Dal conto      |
 //|  prende solo valuta, leva, tipo (demo/reale) e le commissioni    |
 //|  medie per lotto: niente numero di conto, nome o saldo.          |
 //+------------------------------------------------------------------+
 #property copyright   "trading-research"
-#property version     "1.00"
-#property description "Salva i prezzi a 1 minuto e i costi dei simboli in MQL5\\Files\\Esporta."
+#property version     "2.00"
+#property description "Salva i prezzi e i costi dei simboli in MQL5\\Files\\Esporta."
 #property description "Prima: Strumenti > Opzioni > Grafici > Barre max nel grafico = Unlimited, poi riavvia MT5."
 #property description "Non salva numero di conto, nome o saldo."
 #property script_show_inputs
 
-input string   InpSimboli    = "XAUUSD,XAGUSD,USOIL,US500,NAS100,US30,GER40,UK100,JPN225,EURUSD,GBPUSD,USDJPY,AUDUSD,USDCAD,USDCHF,NZDUSD"; // Simboli
-input string   InpSuffisso   = "";            // Suffisso dei nomi del broker (es. .r), se serve
-input string   InpCorrezioni = "";            // Nomi diversi, es. USOIL=WTI,NAS100=USTEC
-input datetime InpDa         = D'2021.01.01'; // Dal giorno
-input datetime InpA          = 0;             // Al giorno (0 = oggi)
-input int      InpGiorniTick = 5;             // Giorni di tick per misurare lo spread (0 = salta)
-input bool     InpComprimi   = true;          // Comprimi i file (meno MB da inviare)
-input string   InpCartella   = "Esporta";     // Cartella dentro MQL5\Files
+input string          InpSimboli    = "lista.txt";   // Simboli separati da virgola, oppure un file .txt nella cartella qui sotto
+input ENUM_TIMEFRAMES InpPeriodo    = PERIOD_H1;     // Barre: M1 (1 minuto), H1 (1 ora) o D1 (1 giorno)
+input string          InpSuffisso   = "";            // Suffisso dei nomi del broker (es. .r), se serve
+input string          InpCorrezioni = "";            // Nomi diversi, es. USOIL=WTI,NAS100=USTEC
+input datetime        InpDa         = D'2007.01.01'; // Dal giorno
+input datetime        InpA          = 0;             // Al giorno (0 = oggi)
+input int             InpGiorniTick = 5;             // Giorni di tick per misurare lo spread (0 = salta)
+input bool            InpComprimi   = true;          // Comprimi i file (meno MB da inviare)
+input string          InpCartella   = "Esporta";     // Cartella dentro MQL5\Files
 
-const string VERSIONE = "1";
+const string VERSIONE = "2";
 #define MAX_SPREAD 5000    // spread massimo (in punti) contato nelle statistiche dei tick
-#define BARRE_ANNO 380000  // barre M1 in un anno, al massimo
 
 string g_nomi[];           // tutti i simboli del server
 string g_puliti[];         // gli stessi nomi, solo lettere e cifre maiuscole
@@ -132,6 +132,42 @@ datetime InizioAnno(const int anno)
    return StructToTime(s);
   }
 
+//--- periodo delle barre -------------------------------------------------------
+
+bool PeriodoValido()
+  {
+   return InpPeriodo == PERIOD_M1 || InpPeriodo == PERIOD_H1 || InpPeriodo == PERIOD_D1;
+  }
+
+string NomePeriodo()
+  {
+   if(InpPeriodo == PERIOD_D1)
+      return "D1";
+   if(InpPeriodo == PERIOD_H1)
+      return "H1";
+   return "M1";
+  }
+
+// File compresso: .m1z, .h1z o .d1z
+string Estensione()
+  {
+   if(InpPeriodo == PERIOD_D1)
+      return ".d1z";
+   if(InpPeriodo == PERIOD_H1)
+      return ".h1z";
+   return ".m1z";
+  }
+
+// Barre in un anno, al massimo (per il controllo di 'Barre max nel grafico').
+double BarreAnno()
+  {
+   if(InpPeriodo == PERIOD_D1)
+      return 320;
+   if(InpPeriodo == PERIOD_H1)
+      return 6500;
+   return 380000;
+  }
+
 void Avanzamento(const string testo)
   {
    uint minuti = (GetTickCount() - g_inizio) / 60000;
@@ -198,8 +234,8 @@ void Codifica(const string base, const string nm, const int anno, const MqlRates
               const double point, const int digits)
   {
    g_len = 0;
-   MettiTesto(StringFormat("# %s %d broker=%s point=%s digits=%d ora=server formato=dt,o,h,l,c,s versione=%s\n",
-                           base, anno, nm, Dec(point), digits, VERSIONE));
+   MettiTesto(StringFormat("# %s %d broker=%s point=%s digits=%d ora=server periodo=%s formato=dt,o,h,l,c,s versione=%s\n",
+                           base, anno, nm, Dec(point), digits, NomePeriodo(), VERSIONE));
    long pt = -1;
    long pc = 0;
    long ps = 0;
@@ -358,8 +394,27 @@ bool EsisteNome(const string nome)
    return false;
   }
 
-// Cerca il nome del broker per un simbolo della ricerca (es. US500 -> US500Cash).
-string TrovaSimbolo(const string base, string &nota)
+// Nome del broker uguale a 'nome' senza badare a maiuscole e minuscole ("" se non c'e').
+string NomeEsatto(const string nome)
+  {
+   string a = nome;
+   StringToUpper(a);
+   int tot = ArraySize(g_nomi);
+   for(int i = 0; i < tot; i++)
+     {
+      string b = g_nomi[i];
+      StringToUpper(b);
+      if(a == b)
+         return g_nomi[i];
+     }
+   return "";
+  }
+
+// Cerca il nome del broker per una voce dell'elenco.
+//   - voce con caratteri diversi da lettere maiuscole e cifre (es. "S&P.fut"): e' il nome esatto del broker;
+//   - altrimenti (es. US500) si cerca tra i nomi simili (US500Cash, US500.r...), preferendo i CFD sul
+//     prezzo a pronti a quelli sui future.
+string TrovaSimbolo(const string voce, const string base, string &nota)
   {
    string manuale = Correzione(base);
    if(manuale != "")
@@ -368,6 +423,13 @@ string TrovaSimbolo(const string base, string &nota)
          return manuale;
       nota = "correzione non trovata: " + manuale;
       return "";
+     }
+   if(voce != base)
+     {
+      string esatto = NomeEsatto(voce);
+      if(esatto == "")
+         nota = "non trovato";
+      return esatto;
      }
    string alias[];
    int na = StringSplit(Alias(base), ',', alias);
@@ -397,6 +459,10 @@ string TrovaSimbolo(const string base, string &nota)
          int punti = 1000 - 50 * k - 10 * StringLen(resto);
          if(InpSuffisso != "" && FiniscePer(nome, InpSuffisso))
             punti += 200;
+         string descr = SymbolInfoString(nome, SYMBOL_DESCRIPTION);
+         StringToUpper(descr);
+         if(StringFind(descr, "FUTURE") >= 0)
+            punti -= 300;                               // meglio il CFD a pronti (es. US100 invece di NAS100.fut)
          if(SymbolInfoInteger(nome, SYMBOL_VISIBLE) != 0)
             punti += 20;
          long modo = SymbolInfoInteger(nome, SYMBOL_TRADE_MODE);
@@ -418,21 +484,23 @@ string TrovaSimbolo(const string base, string &nota)
 
 //--- storico -------------------------------------------------------------------
 
-// Fa scaricare dal server lo storico M1 fino a 'da'. Ritorna la prima data disponibile.
+// Fa scaricare dal server lo storico fino a 'da'. Ritorna la prima data disponibile.
 datetime CaricaStoria(const string nm, const datetime da, string &nota)
   {
    long v = 0;
    datetime primo_server = 0;
    for(int k = 0; k < 100 && !IsStopped(); k++)
      {
-      if(SeriesInfoInteger(nm, PERIOD_M1, SERIES_SERVER_FIRSTDATE, v) && v > 0)
+      if(SeriesInfoInteger(nm, InpPeriodo, SERIES_SERVER_FIRSTDATE, v) && v > 0)
         {
          primo_server = (datetime)v;
          break;
         }
       Sleep(100);
      }
-   datetime obiettivo = (primo_server > da ? primo_server : da);
+   // Se lo storico del server parte dopo 'da', la sua prima barra puo' arrivare qualche giorno dopo la data
+   // del server (che e' alle 00:00): sessioni, fine settimana, feste. Altrimenti serve una barra fino a 'da'.
+   datetime basta = (primo_server > da ? primo_server + 7 * 86400 : da);
    int maxbars = TerminalInfoInteger(TERMINAL_MAXBARS);
    datetime t[];
    int fermo = 0;
@@ -442,18 +510,18 @@ datetime CaricaStoria(const string nm, const datetime da, string &nota)
    while(!IsStopped())
      {
       datetime primo = 0;
-      if(SeriesInfoInteger(nm, PERIOD_M1, SERIES_FIRSTDATE, v) && v > 0)
+      if(SeriesInfoInteger(nm, InpPeriodo, SERIES_FIRSTDATE, v) && v > 0)
          primo = (datetime)v;
-      if(primo > 0 && primo <= obiettivo)
+      if(primo > 0 && primo <= basta)
          return primo;
-      int barre = Bars(nm, PERIOD_M1);
+      int barre = Bars(nm, InpPeriodo);
       if(maxbars > 0 && barre >= maxbars)
         {
          nota = "limite di Barre max nel grafico";
          return primo;
         }
       // chiedere le barre piu' vecchie di quelle presenti fa partire lo scaricamento
-      if(CopyTime(nm, PERIOD_M1, barre, 10000, t) > 0 && t[0] <= obiettivo)
+      if(CopyTime(nm, InpPeriodo, barre, 10000, t) > 0 && t[0] <= basta)
          return t[0];
       if(barre == barre_prima)
          fermo++;
@@ -472,13 +540,13 @@ datetime CaricaStoria(const string nm, const datetime da, string &nota)
         }
       giri++;
       if(giri % 20 == 0)
-         Avanzamento(StringFormat("%s: scarico lo storico, ci sono %d barre a 1 minuto", nm, barre));
+         Avanzamento(StringFormat("%s: scarico lo storico, ci sono %d barre %s", nm, barre, NomePeriodo()));
       Sleep(fermo > 0 ? 100 : 10);
      }
    return 0;
   }
 
-// Barre M1 tra t0 e t1 (dalla piu' vecchia). Ripete finche' il numero non cambia piu'.
+// Barre tra t0 e t1 (dalla piu' vecchia). Ripete finche' il numero non cambia piu'.
 int CopiaBarre(const string nm, const datetime t0, const datetime t1, MqlRates &r[])
   {
    int ultimo = -2;
@@ -487,7 +555,7 @@ int CopiaBarre(const string nm, const datetime t0, const datetime t1, MqlRates &
    while(!IsStopped())
      {
       ResetLastError();
-      int n = CopyRates(nm, PERIOD_M1, t0, t1, r);
+      int n = CopyRates(nm, InpPeriodo, t0, t1, r);
       if(n < 0)
         {
          errori++;
@@ -527,7 +595,7 @@ int Percentile(const int ora, const long tot, const double q)
    return MAX_SPREAD - 1;
   }
 
-// Spread vero dai tick degli ultimi giorni, ora per ora (ora del server), e spread delle barre M1.
+// Spread vero dai tick degli ultimi giorni, ora per ora (ora del server), e spread delle barre.
 void StatSpread(const string base, const string nm, const double point)
   {
    int giorni = InpGiorniTick;
@@ -705,6 +773,7 @@ void RigaSimbolo(const string base, const string nm, const datetime primo_server
 bool EsportaSimbolo(const string base, const string nm, const datetime da, const datetime fino,
                     const bool comprimi, const int indice, const int totale)
   {
+   bool era_visibile = (SymbolInfoInteger(nm, SYMBOL_VISIBLE) != 0);
    SymbolSelect(nm, true);
    double point = SymbolInfoDouble(nm, SYMBOL_POINT);
    int digits = (int)SymbolInfoInteger(nm, SYMBOL_DIGITS);
@@ -718,13 +787,13 @@ bool EsportaSimbolo(const string base, const string nm, const datetime da, const
    datetime primo = CaricaStoria(nm, da, nota);
    long v = 0;
    datetime primo_server = 0;
-   if(SeriesInfoInteger(nm, PERIOD_M1, SERIES_SERVER_FIRSTDATE, v) && v > 0)
+   if(SeriesInfoInteger(nm, InpPeriodo, SERIES_SERVER_FIRSTDATE, v) && v > 0)
       primo_server = (datetime)v;
    MqlDateTime s0;
    MqlDateTime s1;
    TimeToStruct(da, s0);
    TimeToStruct(fino, s1);
-   string file_z = base + ".m1z";
+   string file_z = base + Estensione();
    int h = INVALID_HANDLE;
    if(comprimi)
      {
@@ -763,7 +832,7 @@ bool EsportaSimbolo(const string base, const string nm, const datetime da, const
          prima = r[0].time;
       ultima = r[n - 1].time;
       string modo = "CSV";
-      string file = base + "_" + IntegerToString(anno) + ".csv";
+      string file = base + "_" + (InpPeriodo == PERIOD_M1 ? "" : NomePeriodo() + "_") + IntegerToString(anno) + ".csv";
       double scritti = 0;
       if(comprimi)
         {
@@ -817,6 +886,8 @@ bool EsportaSimbolo(const string base, const string nm, const datetime da, const
    StatSpread(base, nm, point);
    Sessioni(base, nm);
    RigaSimbolo(base, nm, primo_server, prima, ultima, barre_tot, nota);
+   if(!era_visibile)
+      SymbolSelect(nm, false);                          // toglie dal Market Watch quello che ha aggiunto
    return ok && barre_tot > 0;
   }
 
@@ -843,6 +914,8 @@ void ScriviInfo(const datetime da, const datetime fino, const bool comprimi, con
    s += "conto=" + conto + "\n";
    s += "build=" + IntegerToString(TerminalInfoInteger(TERMINAL_BUILD)) + "\n";
    s += "barre_max=" + IntegerToString(TerminalInfoInteger(TERMINAL_MAXBARS)) + "\n";
+   s += "periodo=" + NomePeriodo() + "\n";
+   s += "elenco=" + Campo(InpSimboli) + "\n";
    s += "da=" + Data(da) + "\n";
    s += "a=" + Data(fino) + "\n";
    s += "compressione=" + sn + "\n";
@@ -878,6 +951,82 @@ void ScriviInfo(const datetime da, const datetime fino, const bool comprimi, con
 
 //--- avvio ---------------------------------------------------------------------
 
+// Tutto il testo di un file, comunque l'abbia salvato il Blocco note: UTF-8 con o senza BOM,
+// ANSI (i nomi dei simboli sono lettere semplici) oppure "Unicode" (UTF-16).
+string LeggiTesto(const int h)
+  {
+   int n = (int)FileSize(h);
+   if(n <= 0)
+      return "";
+   uchar b[];
+   ArrayResize(b, n);
+   if(FileReadArray(h, b, 0, n) != (uint)n)
+      return "";
+   if(n >= 2 && b[0] == 0xFF && b[1] == 0xFE)
+     {
+      int m = (n - 2) / 2;
+      ushort w[];
+      ArrayResize(w, m);
+      for(int i = 0; i < m; i++)
+         w[i] = (ushort)(b[2 + 2 * i] | (b[3 + 2 * i] << 8));
+      return ShortArrayToString(w, 0, m);
+     }
+   int da = (n >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF ? 3 : 0);
+   return CharArrayToString(b, da, n - da, CP_UTF8);
+  }
+
+// Elenco dei simboli: il testo di InpSimboli (separati da virgola) oppure, se finisce con .txt,
+// il file con quel nome nella cartella di lavoro (un nome per riga o separati da virgola; dopo
+// un # e' una nota). Ritorna quanti sono.
+int LeggiElenco(string &lista[], string &errore)
+  {
+   string testo = InpSimboli;
+   if(FiniscePer(InpSimboli, ".txt"))
+     {
+      int h = FileOpen(InpCartella + "\\" + InpSimboli, FILE_READ | FILE_BIN);
+      if(h == INVALID_HANDLE)
+        {
+         errore = "non trovo il file " + InpSimboli + " in MQL5\\Files\\" + InpCartella;
+         return 0;
+        }
+      string tutto = LeggiTesto(h);
+      FileClose(h);
+      StringReplace(tutto, "\r", "\n");                // fine riga di Windows, Linux e vecchi Mac
+      string righe[];
+      int nr = StringSplit(tutto, '\n', righe);
+      testo = "";
+      for(int i = 0; i < nr; i++)
+        {
+         string riga = righe[i];
+         int p = StringFind(riga, "#");
+         if(p >= 0)
+            riga = StringSubstr(riga, 0, p);
+         StringTrimLeft(riga);
+         StringTrimRight(riga);
+         if(riga != "")
+            testo += (testo == "" ? "" : ",") + riga;
+        }
+     }
+   string parti[];
+   int n = StringSplit(testo, ',', parti);
+   int k = 0;
+   ArrayResize(lista, 0);
+   for(int i = 0; i < n; i++)
+     {
+      string x = parti[i];
+      StringTrimLeft(x);
+      StringTrimRight(x);
+      if(x == "")
+         continue;
+      ArrayResize(lista, k + 1);
+      lista[k] = x;
+      k++;
+     }
+   if(k == 0)
+      errore = "l'elenco dei simboli e' vuoto";
+   return k;
+  }
+
 void OnStart()
   {
    g_inizio = GetTickCount();
@@ -888,8 +1037,13 @@ void OnStart()
       Alert("EsportaDati: la data finale deve essere dopo quella iniziale.");
       return;
      }
+   if(!PeriodoValido())
+     {
+      Alert("EsportaDati: alla voce delle barre scegli M1, H1 oppure D1.");
+      return;
+     }
    int maxbars = TerminalInfoInteger(TERMINAL_MAXBARS);
-   double servono = (double)(fino - da) / (365.25 * 86400.0) * BARRE_ANNO;
+   double servono = (double)(fino - da) / (365.25 * 86400.0) * BarreAnno();
    if(maxbars > 0 && maxbars < servono)
      {
       string msg = StringFormat("EsportaDati: in MT5 'Barre max nel grafico' vale %d, ne servono circa %.0f. "
@@ -899,7 +1053,19 @@ void OnStart()
       Alert(msg);
       return;
      }
-   Print("EsportaDati: inizio. Puo' durare da 10 a 60 minuti: non chiudere MT5.");
+   string lista[];
+   string errore = "";
+   int ns = LeggiElenco(lista, errore);
+   if(ns == 0)
+     {
+      string msg = "EsportaDati: " + errore + ". Scarica il file dall'archivio, copialo in File > Apri cartella dati "
+                   "> MQL5 > Files > " + InpCartella + " e rilancia lo script.";
+      Print(msg);
+      Alert(msg);
+      return;
+     }
+   Print(StringFormat("EsportaDati: inizio, %d simboli, barre %s. Puo' durare da 10 minuti a qualche ora: "
+                      "non chiudere MT5.", ns, NomePeriodo()));
    FolderCreate(InpCartella);
    CaricaNomi();
    HistorySelect(0, TimeCurrent());
@@ -910,29 +1076,25 @@ void OnStart()
       if(!comprimi)
          Print("EsportaDati: la compressione non funziona qui, salvo i file senza comprimerli.");
      }
-   string lista[];
-   int ns = StringSplit(InpSimboli, ',', lista);
    int fatti = 0;
    int chiesti = 0;
    string mancanti = "";
    for(int i = 0; i < ns && !IsStopped(); i++)
      {
-      string base = lista[i];
-      StringTrimLeft(base);
-      StringTrimRight(base);
-      StringToUpper(base);
+      string voce = lista[i];
+      string base = Pulito(voce);                     // nome dei file: solo lettere e cifre maiuscole
       if(base == "")
          continue;
       chiesti++;
       string nota = "";
-      string nm = TrovaSimbolo(base, nota);
+      string nm = TrovaSimbolo(voce, base, nota);
       if(nm == "")
         {
          mancanti += base + " ";
-         Print(base, ": ", nota);
+         Print(voce, ": ", nota);
          continue;
         }
-      Print(base, " -> ", nm);
+      Print(voce, " -> ", nm, " (file ", base, Estensione(), ")");
       if(EsportaSimbolo(base, nm, da, fino, comprimi, i + 1, ns))
          fatti++;
      }
