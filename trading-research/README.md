@@ -5,7 +5,8 @@ raffica" o a mostrare bot che guadagnano, mentre test dopo test non si trova un 
 automatico che produca guadagni stabili?**
 
 Tutto è riproducibile: simulatore Monte Carlo delle challenge, verifica statistica dei
-backtest ed esperimenti su dati reali (oro e cripto, archivio pubblico di Binance).
+backtest ed esperimenti su dati reali (oro e cripto, archivio pubblico di Binance; prezzi a
+1 minuto di 16 simboli salvati da un conto MT5, che non sono nel repository).
 
 ## Cosa abbiamo trovato
 
@@ -228,6 +229,25 @@ backtest ed esperimenti su dati reali (oro e cripto, archivio pubblico di Binanc
     - **Nessuna delle 48 prove** (24 combinazioni, 2 regole di prelievo) ha il totale sopra i
       10.000 $ in tutti e tre i periodi ([grafico](results/prelievi.png)).
 
+21. **Su 16 simboli il target piccolo non funziona da nessuna parte; il trend, dopo gli
+    swap, fa circa zero.** Prezzi veri del broker a 1 minuto dal 2021 al 2026 (oro, argento,
+    petrolio, 6 indici e 7 valute), salvati con lo script `EsportaDati.mq5`, con lo spread e
+    gli swap veri del conto di oggi; regole fissate prima dei test.
+    - **Target piccolo (6 volte lo spread, stop 8 volte il target, un'operazione ogni ora):
+      0 simboli su 16** guadagnano in tutti e due i periodi, né con la direzione casuale né a
+      favore del trend, né con il target a 3 o 12 volte lo spread. Si vince dall'86,5% al
+      90,4% delle operazioni; per pareggiare servirebbe dal 90,6% al 95,1%.
+    - Prima dei costi il guadagno medio per operazione va dal −45% al +35% dello spread: il
+      prezzo non torna indietro abbastanza da pagarlo.
+    - **L'EA TrendPortfolio sugli stessi simboli** (15: il Nasdaq esportato è un future),
+      conto da 10.000 $ dal 16/03/2022 al 09/12/2026: 12.515 $ prima dei costi, 9.724 $ con
+      lo spread e gli swap di oggi (calo massimo −20%). Gli swap costano circa 476 $ l'anno.
+    - **Con 10.000 $ molti lotti minimi sono troppo grandi:** con i lotti veri l'EA tiene
+      l'oro in posizione solo il 5% dei giorni e US30 mai, e finisce a 10.184 $. Con conti da
+      25.000 a 250.000 $ apre le posizioni giuste e finisce tra −3% e −5%.
+    - Tenere solo i 7 simboli in guadagno nel 2022-2023 non aiuta: −4,3% nel 2024-2026,
+      contro +0,2% di tutti insieme ([grafico](results/simboli.png)).
+
 Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 [`results/trend_carry.md`](results/trend_carry.md),
 [`results/funding_carry.md`](results/funding_carry.md),
@@ -247,7 +267,8 @@ Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 [`results/copertura.md`](results/copertura.md),
 [`results/fasce.md`](results/fasce.md),
 [`results/combinata.md`](results/combinata.md),
-[`results/prelievi.md`](results/prelievi.md).
+[`results/prelievi.md`](results/prelievi.md),
+[`results/simboli.md`](results/simboli.md).
 
 ![passaggio vs edge](results/propsim_pass_vs_edge.png)
 
@@ -257,18 +278,18 @@ Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 |---|---|
 | `propsim/` | Simulatore Monte Carlo di challenge e conti finanziati, a singoli trade o con i rendimenti giornalieri di una strategia (`portfolio.py`). Gestisce floor statico, trailing di fine giornata o intraday (con MFE dei trade), perdita giornaliera, giorni minimi, consistenza, payout, split, fee, abbonamenti e attivazione. È verificato contro i risultati teorici. |
 | `validation/` | Dice se un backtest prova qualcosa: PSR, **Deflated Sharpe** (corregge per il numero di varianti provate), track record minimo, PBO/CSCV, bootstrap a blocchi e drawdown Monte Carlo. Include un lettore di CSV e degli export "Deals/Affari" di MT5. `oos_monitor` traccia le rette PROMUOVI/FERMA del test sequenziale (SPRT) per il periodo dopo il sigillo. |
-| `research/` | Esperimenti sull'oro (ingressi casuali, regimi, progressione dei lotti, ipotesi intraday), trend following giornaliero, straddle sulle notizie, target piccolo tick per tick (`small_tp.py`), modi per controbilanciare le operazioni mai chiuse (`recovery.py`), regole di ingresso per il target piccolo (`ingressi.py`), il trend come allarme per il target piccolo (`allerta.py`), le correzioni passo per passo del target piccolo (`correzioni.py`), il blocco giornaliero sul target piccolo (`blocco.py`), la copertura con lotto doppio delle operazioni in perdita (`copertura.py`), la pausa oraria sul target piccolo (`fasce.py`), piccole senza stop e trend sullo stesso conto con lotti che crescono (`combinata.py`), i prelievi ogni mese sulle stesse prove (`prelievi.py`), la versione Python di riferimento della logica dell'EA (`trend_portfolio.py`) e il lettore dei file salvati in MT5 dallo script di esportazione (`mt5data.py`). |
-| `mt5/` | **EA per MetaTrader 5** `TrendPortfolio_PropGuard.mq5`: portafoglio trend following multi-strumento con volatilità obiettivo e protezione delle regole prop. Guida in italiano in [`mt5/LEGGIMI.md`](mt5/LEGGIMI.md). C'è anche `TargetPiccolo_Ritracciamento.mq5` (target piccolo con chiusura delle perdenti sul rimbalzo, solo per prove in demo; guida in [`mt5/LEGGIMI_TargetPiccolo.md`](mt5/LEGGIMI_TargetPiccolo.md)) e lo script `EsportaDati.mq5`, che salva i prezzi a 1 minuto e i costi veri dei 16 simboli del broker per le prossime prove (guida in [`mt5/LEGGIMI_EsportaDati.md`](mt5/LEGGIMI_EsportaDati.md)). In `mt5/tools/` ci sono il controllo di sintassi con g++, due mini-simulatori che eseguono la logica degli EA e la confrontano con Python, e un finto terminale che controlla i file scritti dallo script di esportazione. |
+| `research/` | Esperimenti sull'oro (ingressi casuali, regimi, progressione dei lotti, ipotesi intraday), trend following giornaliero, straddle sulle notizie, target piccolo tick per tick (`small_tp.py`), modi per controbilanciare le operazioni mai chiuse (`recovery.py`), regole di ingresso per il target piccolo (`ingressi.py`), il trend come allarme per il target piccolo (`allerta.py`), le correzioni passo per passo del target piccolo (`correzioni.py`), il blocco giornaliero sul target piccolo (`blocco.py`), la copertura con lotto doppio delle operazioni in perdita (`copertura.py`), la pausa oraria sul target piccolo (`fasce.py`), piccole senza stop e trend sullo stesso conto con lotti che crescono (`combinata.py`), i prelievi ogni mese sulle stesse prove (`prelievi.py`), il target piccolo e il trend sui 16 simboli del broker con spread e swap veri (`simboli.py`), la versione Python di riferimento della logica dell'EA (`trend_portfolio.py`) e il lettore dei file salvati in MT5 dallo script di esportazione (`mt5data.py`). |
+| `mt5/` | **EA per MetaTrader 5** `TrendPortfolio_PropGuard.mq5`: portafoglio trend following multi-strumento con volatilità obiettivo e protezione delle regole prop. Guida in italiano in [`mt5/LEGGIMI.md`](mt5/LEGGIMI.md). C'è anche `TargetPiccolo_Ritracciamento.mq5` (target piccolo con chiusura delle perdenti sul rimbalzo, solo per prove in demo; guida in [`mt5/LEGGIMI_TargetPiccolo.md`](mt5/LEGGIMI_TargetPiccolo.md)) e lo script `EsportaDati.mq5`, che salva i prezzi a 1 minuto e i costi veri dei 16 simboli del broker, usati nel punto 21 (guida in [`mt5/LEGGIMI_EsportaDati.md`](mt5/LEGGIMI_EsportaDati.md)). In `mt5/tools/` ci sono il controllo di sintassi con g++, due mini-simulatori che eseguono la logica degli EA e la confrontano con Python, e un finto terminale che controlla i file scritti dallo script di esportazione. |
 | `data/` | Downloader dell'archivio pubblico Binance (`data.binance.vision`): candele, funding e tick (scambi aggregati). I dati scaricati non vengono versionati. |
 | `results/` | Tabelle e grafici generati. |
-| `tests/` | 98 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); gli EA hanno la stessa logica della versione Python (quello del target piccolo operazione per operazione) e le protezioni funzionano. |
+| `tests/` | 128 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); gli EA hanno la stessa logica della versione Python (quello del target piccolo operazione per operazione) e le protezioni funzionano. |
 
 ## Uso
 
 ```bash
 cd trading-research
 pip install -r requirements.txt
-python -m pytest                                   # 98 test
+python -m pytest                                   # 128 test
 
 # dati (oro: PAXG e XAUUSDT perpetual; cripto giornaliere)
 python -m data.binance --market um   --symbol XAUUSDT  --interval 1m --start 2025-12 --end 2026-11
@@ -293,6 +314,7 @@ python -m research.copertura                        # copertura con lotto doppio
 python -m research.fasce                            # pausa oraria -> results/fasce.md
 python -m research.combinata                        # piccole + trend sullo stesso conto -> results/combinata.md
 python -m research.prelievi                         # prelievi ogni mese -> results/prelievi.md
+MT5_DATI=/cartella/dei/file python -m research.simboli   # 16 simboli dai file di EsportaDati -> results/simboli.md
 python mt5/tools/ea_ritracciamento_test.py         # EA target piccolo vs Python, operazione per operazione
 python mt5/tools/esporta_test.py                   # script EsportaDati nel finto terminale: file identici ai dati
 
@@ -345,5 +367,6 @@ strategia_reale = Strategy(name="R reali", r_samples=[1.2, -1, -1, 2.5, 0.4, -1]
 I preset delle prop sono **approssimazioni** di regolamenti tipici e vanno verificati sul
 sito ufficiale. Il modello presume che i payout vengano pagati, che lo stile non venga
 contestato e che la prop resti solvibile. PAXG è un proxy dell'oro (24/7, liquidità
-diversa). I risultati cripto 2020–2021 riflettono un mercato eccezionale. Nulla qui è un
-consiglio finanziario.
+diversa). I risultati cripto 2020–2021 riflettono un mercato eccezionale. Lo studio sui 16
+simboli usa gli spread e gli swap di oggi per tutti gli anni. Nulla qui è un consiglio
+finanziario.
