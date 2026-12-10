@@ -42,6 +42,19 @@ F. Il paniere grande: le 11 idee sopra, poi le idee che reggono nello studio del
    4. confronto con il paniere delle 11 idee, con gli stessi rischi (rischio fisso, tutti gli anni e solo quelli di
       verifica).
 
+Aggiunto DOPO aver visto i risultati del punto F (il conto cresce moltissimo, e quasi tutto il guadagno viene da
+migliaia di operazioni dentro la giornata con un vantaggio piccolo, che dipende da cosa succede dentro le barre da 1
+ora e dai costi; può solo peggiorare i numeri):
+G. Il paniere prudente: le stesse idee, nello stesso ordine e con gli stessi pesi del punto F, con le operazioni
+   rifatte così:
+   1. da pessimisti: in ogni barra con l'operazione aperta, se lo stop è tra il minimo e il massimo si esce allo
+      stop (come research/ore.py punto D3; le idee di research/giorni_b.py sono già fatte così);
+   2. chi vende paga lo spread dell'uscita (research/ore.py punto G);
+   3. costi doppi: spread doppio e, per le idee di più giorni, swap a sfavore doppio (come una scivolata di uno spread
+      in più a ogni operazione).
+   Stesse gestioni e misure; anche solo negli anni di verifica e con metà del guadagno (punto D1, con le medie del
+   paniere prudente).
+
     MT5_H1=/cartella/1h MT5_DATI=/cartella/1m FABBRICA_CACHE=/cartella/lavoro python -m research.portafoglio [grande]
 
 FABBRICA_CACHE deve contenere i risultati di research.fabbrica (analisi.pkl) e di research.giorni
@@ -77,6 +90,11 @@ NOMI_GESTIONI = {"base": "rischio fisso", "tetto": "tetto al rischio aperto (3 o
                  "freno": "freno (metà rischio sotto il 25% dal massimo)"}
 CHIAVI = ("giorno", "anno", "t_in", "t_out", "R", "R2", "E", "sl")
 PER_OPERAZIONE = CHIAVI + ("idea", "w", "rmin")
+RISCHI_GRANDE = (0.0025, 0.005, 0.01, 0.015, 0.02, 0.03)       # punto F1
+CURVE_GRANDE = (0.005, 0.01, 0.02)
+RIF_GRANDE = 0.01
+STUDI = {"giorni": "più giorni, valute", "fabbrica": "dentro la giornata, barre da 1 minuto",
+         "ore": "dentro la giornata, barre da 1 ora", "giorni_b": "più giorni, indici, oro e petrolio"}
 
 
 # ----------------------------------------------------------------------------- idee e pesi
@@ -89,13 +107,35 @@ def idee(cache: Path, d_h1: Path, d_m1: Path | None = None) -> list[dict]:
     for _, r in ga[ga["giudizio"] == "regge"].iterrows():
         _, spec = gi.carica(r["simbolo"], d_h1, cache)
         out.append({"nome": f"{pub.get(r['simbolo'], r['simbolo'])}: {gi.descrivi(r['idea'])}",
-                    "simbolo": r["simbolo"], "spec": spec, "op": gi.operazioni_di(r, d_h1, cache, True)})
+                    "simbolo": r["simbolo"], "spec": spec, "op": gi.operazioni_di(r, d_h1, cache, True),
+                    "studio": "giorni", "verifica_da": PRIMO_VERIFICA})
     fa = pickle.load(open(cache / "analisi.pkl", "rb"))["passate"]
     for _, r in fa[fa["giudizio"] == "confermata"].iterrows():
         _, spec = gi.carica(r["simbolo"], d_h1, cache)
         dh = fb.carica_h1(r["simbolo"], d_h1, d_m1)
         out.append({"nome": f"{pub.get(r['simbolo'], r['simbolo'])}: {fb.descrivi(r['idea'])}",
-                    "simbolo": r["simbolo"], "spec": spec, "op": fb.storia_lunga(r, cache, dh)})
+                    "simbolo": r["simbolo"], "spec": spec, "op": fb.storia_lunga(r, cache, dh),
+                    "studio": "fabbrica", "verifica_da": PRIMO_VERIFICA})
+    return out
+
+
+def idee_nuove(cache: Path, d_h1: Path) -> list[dict]:
+    """Punto F: le idee che reggono negli studi research/ore.py e research/giorni_b.py, con le operazioni salvate da
+    quegli studi (ore_analisi.pkl e giorni_b_analisi.pkl), nell'ordine dei loro rapporti."""
+    from research import ore
+    pub = gi.nomi_pubblici(d_h1)
+    out = []
+    for file, studio in (("ore_analisi.pkl", "ore"), ("giorni_b_analisi.pkl", "giorni_b")):
+        a = pickle.load(open(cache / file, "rb"))
+        p = a["passate"]
+        for _, r in p[p["giudizio"] == "regge"].iterrows():
+            _, spec = gi.carica(r["simbolo"], d_h1, cache)
+            if studio == "ore":
+                nome, da = ore.descrivi(r["idea"]), ore.PARTI[r["parte"]]["verifica"][0]
+            else:
+                nome, da = gi.descrivi(r["idea"]), gi.FINE_SVILUPPO + 1
+            out.append({"nome": f"{pub.get(r['simbolo'], r['simbolo'])}: {nome}", "simbolo": r["simbolo"],
+                        "spec": spec, "op": a["ops"][r["chiave"]], "studio": studio, "verifica_da": int(da)})
     return out
 
 
@@ -121,8 +161,10 @@ def gruppi(ops: list[dict], soglia: float = SOGLIA_GRUPPO) -> tuple[np.ndarray, 
     return g, 1.0 / np.bincount(g)[g]
 
 
-def cambio_in_euro(simbolo: str, spec, prezzo: np.ndarray, eurusd: np.ndarray) -> np.ndarray:
-    """Quanti euro vale 1 unità della valuta del profitto (prezzi veri, non in punti)."""
+def cambio_in_euro(simbolo: str, spec, prezzo: np.ndarray, eurusd: np.ndarray,
+                   usdjpy: np.ndarray | None = None) -> np.ndarray:
+    """Quanti euro vale 1 unità della valuta del profitto (prezzi veri, non in punti). Per i mercati in yen che non
+    sono USDJPY o EURJPY (punto F3) serve `usdjpy`."""
     base = simbolo[:3]
     if spec.valuta == "EUR":
         return np.ones_like(prezzo)
@@ -132,15 +174,22 @@ def cambio_in_euro(simbolo: str, spec, prezzo: np.ndarray, eurusd: np.ndarray) -
         return 1.0 / (prezzo * eurusd)
     if spec.valuta == "USD":
         return 1.0 / eurusd
+    if spec.valuta == "JPY" and usdjpy is not None:
+        return 1.0 / (usdjpy * eurusd)
     raise ValueError(f"cambio in euro non previsto per {simbolo} ({spec.valuta})")
 
 
-def rischio_lotto_minimo(x: dict, d_eurusd: fb.Dati) -> np.ndarray:
+def _prezzo_prima(d: fb.Dati, t: np.ndarray) -> np.ndarray:
+    """La chiusura dell'ultima barra di `d` prima di ogni istante `t` (prezzo vero)."""
+    k = np.clip(np.searchsorted(d.t, t) - 1, 0, d.t.size - 1)
+    return d.c[k] * d.point
+
+
+def rischio_lotto_minimo(x: dict, d_eurusd: fb.Dati, d_usdjpy: fb.Dati | None = None) -> np.ndarray:
     """Euro persi allo stop con il lotto minimo (conto standard), operazione per operazione."""
     op, spec = x["op"], x["spec"]
-    k = np.clip(np.searchsorted(d_eurusd.t, op["t_in"]) - 1, 0, d_eurusd.t.size - 1)
-    eurusd = d_eurusd.c[k] * d_eurusd.point
-    cambio = cambio_in_euro(x["simbolo"], spec, op["E"] * spec.point, eurusd)
+    usdjpy = _prezzo_prima(d_usdjpy, op["t_in"]) if d_usdjpy is not None else None
+    cambio = cambio_in_euro(x["simbolo"], spec, op["E"] * spec.point, _prezzo_prima(d_eurusd, op["t_in"]), usdjpy)
     return spec.lotto_min * spec.contratto * op["sl"] * spec.point * cambio
 
 
@@ -176,6 +225,16 @@ def scegli_anni(op: dict, da: int, a: int = 9999) -> dict:
     """Le operazioni entrate dall'anno `da` all'anno `a`."""
     m = (op["anno"] >= da) & (op["anno"] <= a)
     return {k: (v[m] if k in PER_OPERAZIONE else v) for k, v in op.items()}
+
+
+def scegli_verifica(op: dict, da: np.ndarray) -> dict:
+    """Le operazioni negli anni di verifica di ogni idea (`da`: il primo anno di verifica, idea per idea; punto F2)."""
+    m = op["anno"] >= np.asarray(da)[op["idea"]]
+    return {k: (v[m] if k in PER_OPERAZIONE else v) for k, v in op.items()}
+
+
+def anni_di_verifica(items: list[dict]) -> np.ndarray:
+    return np.array([x.get("verifica_da", PRIMO_VERIFICA) for x in items])
 
 
 # ----------------------------------------------------------------------------- il conto
@@ -305,17 +364,19 @@ def descrivi_idee(items: list[dict], op: dict) -> pd.DataFrame:
     for i, x in enumerate(items):
         o = x["op"]
         durata = max((o["t_out"].max() - o["t_in"].min()) / fb.MIN_GIORNO / 365.25, 1.0)
-        v = o["anno"] >= PRIMO_VERIFICA
-        righe.append({"idea": x["nome"], "n": int(o["R"].size), "per_anno": o["R"].size / durata,
+        da = x.get("verifica_da", PRIMO_VERIFICA)
+        v = o["anno"] >= da
+        righe.append({"idea": x["nome"], "studio": x.get("studio", ""), "verifica_da": da, "n": int(o["R"].size),
+                      "per_anno": o["R"].size / durata, "primo_anno": int(o["anno"].min()),
                       "media": float(o["R"].mean()), "t": fb._t(o["R"]), "t_v": fb._t(o["R"][v]),
                       "gruppo": int(op["gruppo"][i]), "peso": float(op["peso"][i]),
                       "rmin_mediano": float(np.median(op["rmin"][op["idea"] == i]))})
     return pd.DataFrame(righe)
 
 
-def analyse(items: list[dict], rmin: list[np.ndarray]) -> dict:
+def analyse(items: list[dict], rmin: list[np.ndarray], rischi=RISCHI, curve=(0.02, 0.03), rif: float = 0.02) -> dict:
     op = paniere(items, rmin)
-    tutto = {"tutto": op, "verifica": scegli_anni(op, PRIMO_VERIFICA)}
+    tutto = {"tutto": op, "verifica": scegli_verifica(op, anni_di_verifica(items))}
     res = {"idee": descrivi_idee(items, op), "n": int(op["R"].size), "media": float(op["R"].mean()),
            "t": fb._t(op["R"]), "primo_anno": int(op["anno"].min()), "ultimo_anno": int(op["anno"].max()),
            "corr": r_mensili([x["op"] for x in items]).corr()}
@@ -323,14 +384,22 @@ def analyse(items: list[dict], rmin: list[np.ndarray]) -> dict:
     res["per_anno"] = op["R"].size / durata
     m = medie(op)                                        # la media di ogni idea su tutti gli anni (punto D1)
     for k, o in tutto.items():
-        res[k] = tabella(o)
-        res[k + "_meta"] = tabella(meta_vantaggio(o, m))
-    res["standard"] = tabella(op, ("base",), RISCHI, 1.0)
-    res["cent"] = tabella(op, ("base",), RISCHI, 1.0 / CENT)
-    res["curve"] = {f: conto(op, f)[0] for f in (0.02, 0.03)}
-    res["curve_meta"] = {0.02: conto(meta_vantaggio(op, m), 0.02)[0]}
-    res["anni_2"] = fattori_del_conto(res["curve"][0.02], res["primo_anno"], res["ultimo_anno"])
+        res[k] = tabella(o, rischi=rischi)
+        res[k + "_meta"] = tabella(meta_vantaggio(o, m), rischi=rischi)
+    res["standard"] = tabella(op, ("base",), rischi, 1.0)
+    res["cent"] = tabella(op, ("base",), rischi, 1.0 / CENT)
+    res["curve"] = {f: conto(op, f)[0] for f in curve}
+    res["rif"] = rif
+    res["curve_meta"] = {rif: conto(meta_vantaggio(op, m), rif)[0]}
+    res["anni_rif"] = fattori_del_conto(res["curve"][rif], res["primo_anno"], res["ultimo_anno"])
     return res
+
+
+def confronto(items: list[dict], rmin: list[np.ndarray], rischi=RISCHI_GRANDE) -> dict:
+    """Punto F4: il paniere di `items` (le 11 idee) con rischio fisso, tutti gli anni e solo quelli di verifica."""
+    op = paniere(items, rmin)
+    return {"tutto": tabella(op, ("base",), rischi),
+            "verifica": tabella(scegli_verifica(op, anni_di_verifica(items)), ("base",), rischi)}
 
 
 def _riga(r: pd.Series, stipendio: bool = True) -> str:
@@ -474,19 +543,20 @@ def report(res: dict) -> str:
     return "\n".join(L) + "\n"
 
 
-def plot(res: dict, path: Path) -> None:
+def plot(res: dict, path: Path, titolo: str | None = None) -> None:
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.ticker import FuncFormatter
 
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(15, 5.2), gridspec_kw={"width_ratios": [1.25, 1]})
-    colori = {0.02: fb.BLU, 0.03: "#0b4a91"}
-    for f, s in res["curve"].items():
+    blu = ("#7fb2ec", fb.BLU, "#0b4a91")[-len(res["curve"]):]         # più rischio, blu più scuro
+    rif = res["rif"]
+    for (f, s), colore in zip(sorted(res["curve"].items()), blu):
         s = s.clip(lower=0.01)
-        a1.plot(s.index, s.values, color=colori.get(f, fb.BLU), lw=1.8, label=f"rischio {fb._p(f)} a operazione")
-    s = res["curve_meta"][0.02].clip(lower=0.01)
-    a1.plot(s.index, s.values, color=fb.ARANCIO, lw=1.6, ls="--", label="rischio 2%, metà del guadagno")
+        a1.plot(s.index, s.values, color=colore, lw=1.8, label=f"rischio {fb._p(f)} a operazione")
+    s = res["curve_meta"][rif].clip(lower=0.01)
+    a1.plot(s.index, s.values, color=fb.ARANCIO, lw=1.6, ls="--", label=f"rischio {fb._p(rif)}, metà del guadagno")
     a1.axvline(pd.Timestamp(f"{PRIMO_VERIFICA}-01-01"), color=fb.INK2, lw=0.8)
     a1.text(pd.Timestamp(f"{PRIMO_VERIFICA}-03-01"), 0.03, "anni di verifica →", transform=a1.get_xaxis_transform(),
             color=fb.INK2, fontsize=8, va="bottom", ha="left")
@@ -496,30 +566,52 @@ def plot(res: dict, path: Path) -> None:
     a1.legend(frameon=False, fontsize=8, loc="upper left")
     a1.set_title(f"100 € dal {res['primo_anno']}, tutte le idee insieme", color=fb.INK, fontsize=10.5, loc="left")
 
-    fa = res["anni_2"]
+    fa = res["anni_rif"]
     v = 100 * (fa - 1)
     a2.bar(fa.index, v.values, color=[fb.BLU if x >= 0 else fb.ARANCIO for x in v.values], width=0.7)
     a2.axhline(0, color=fb.INK2, lw=0.8)
     a2.set_xticks(range(int(fa.index.min()) + 1, int(fa.index.max()) + 1, 3))
     a2.set_ylabel("% nell'anno", color=fb.INK2, fontsize=9)
-    a2.set_title("Anno per anno, rischio 2% a operazione", color=fb.INK, fontsize=10.5, loc="left")
+    a2.set_title(f"Anno per anno, rischio {fb._p(rif)} a operazione", color=fb.INK, fontsize=10.5, loc="left")
     for a in (a1, a2):
         a.grid(axis="y", color=fb.GRID, lw=0.8)
         a.set_axisbelow(True)
         a.spines[["top", "right"]].set_visible(False)
         a.tick_params(colors=fb.INK2, labelsize=8.5)
-    n_giorni = int((~res["idee"]["idea"].str.contains("rottura: notte")).sum())
-    fig.suptitle(f"Il paniere: {n_giorni} idee di più giorni e 1 dentro la giornata, circa "
-                 f"{fb._n(res['per_anno'])} operazioni l'anno", color=fb.INK, fontsize=13, x=0.02, ha="left")
+    if titolo is None:
+        n_giorni = int((~res["idee"]["idea"].str.contains("rottura: notte")).sum())
+        titolo = f"Il paniere: {n_giorni} idee di più giorni e 1 dentro la giornata"
+    fig.suptitle(f"{titolo}, circa {fb._n(res['per_anno'])} operazioni l'anno", color=fb.INK, fontsize=13, x=0.02,
+                 ha="left")
     fig.subplots_adjust(left=0.06, right=0.985, top=0.86, bottom=0.08, wspace=0.18)
     fig.savefig(path, dpi=200)
     plt.close(fig)
 
 
-def main(cache: Path | None = None, d_h1: Path | None = None, d_m1: Path | None = None) -> dict:
+def calcola_grande(cache: Path, d_h1: Path, d_m1: Path | None = None) -> dict:
+    """Punto F: il paniere grande e il confronto con quello delle 11 idee."""
+    items = idee(cache, d_h1, d_m1)
+    tutti = items + idee_nuove(cache, d_h1)
+    d_eu, _ = gi.carica("EURUSD", d_h1, cache)
+    d_jp, _ = gi.carica("USDJPY", d_h1, cache)
+    rmin = [rischio_lotto_minimo(x, d_eu, d_jp) for x in tutti]
+    res = analyse(tutti, rmin, RISCHI_GRANDE, CURVE_GRANDE, RIF_GRANDE)
+    res["piccolo"] = confronto(items, rmin[:len(items)])
+    res["n_piccolo"] = len(items)
+    return res
+
+
+def main(cache: Path | None = None, d_h1: Path | None = None, d_m1: Path | None = None,
+         grande: bool = False) -> dict:
     cache = Path(cache or os.environ.get("FABBRICA_CACHE", RADICE / "data" / "raw" / "fabbrica"))
     d_h1 = Path(d_h1 or gi.cartella_h1())
     d_m1 = d_m1 or (Path(os.environ["MT5_DATI"]) if "MT5_DATI" in os.environ else None)
+    if grande:
+        res = calcola_grande(cache, d_h1, d_m1)
+        pickle.dump(res, open(cache / "paniere_grande.pkl", "wb"))
+        (RESULTS / "paniere_grande.md").write_text(report_grande(res), encoding="utf-8")
+        plot(res, RESULTS / "paniere_grande.png", f"Il paniere grande: {len(res['idee'])} idee")
+        return res
     items = idee(cache, d_h1, d_m1)
     d_eu, _ = gi.carica("EURUSD", d_h1, cache)
     rmin = [rischio_lotto_minimo(x, d_eu) for x in items]
@@ -531,4 +623,5 @@ def main(cache: Path | None = None, d_h1: Path | None = None, d_m1: Path | None 
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    main(grande="grande" in sys.argv[1:])
