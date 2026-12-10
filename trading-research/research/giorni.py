@@ -33,6 +33,19 @@ D. Gestione aggressiva come nella fabbrica: rischio fisso dell'1-75% del conto a
    leva massima 1:1000, partenza 100 €; le operazioni aperte insieme si sommano (il lotto si calcola sul conto
    all'ingresso).
 
+Aggiunti DOPO la prima prova (visto solo quante idee passano, 22; possono solo togliere idee):
+E. Dati: per indici, oro, petrolio e platino il broker ha una sola barra al giorno fino al 2018, quindi nel 2007-2017
+   non c'è la barra delle 02:00 e nessuna operazione: la prima prova vale per le valute e l'argento. Controlli sulle
+   idee che passano, in quest'ordine:
+   1. spinta del mercato: le idee in una sola direzione (solo buy, solo sell, giorno della settimana, fine mese,
+      sopra la media di 200 giorni) devono guadagnare, sommando gli R, negli anni 2007-2026 in cui il mercato è
+      andato contro di loro;
+   2. sviluppo: nel 2007-2017 la variante scelta deve avere t ≥ 1;
+   giudizio: "spinta del mercato", "debole nel 2007-2017" o "regge".
+F. Gestione su tutta la storia (2007-2026) delle idee che reggono, una per una e tutte insieme: rischio fisso
+   dell'1-35% con le operazioni sovrapposte, anno per anno; percorsi di 15 anni fatti di anni veri estratti a caso
+   (2.000 percorsi); anni per arrivare al conto che rende 2.000 € al mese con la crescita dell'anno tipico.
+
     MT5_H1=/percorso/dei/file FABBRICA_CACHE=/cartella/di/lavoro python -m research.giorni
 """
 from __future__ import annotations
@@ -68,6 +81,17 @@ T_PASSA = 2.0
 
 def cartella_h1() -> Path:
     return Path(os.environ.get("MT5_H1", RADICE / "data" / "raw" / "mt5_h1"))
+
+
+def nomi_pubblici(d: Path) -> dict[str, str]:
+    """Nomi dei mercati per il rapporto, dal file universo.csv dell'archivio privato (accanto ai dati o una cartella
+    sopra, come per research/largo.py); senza il file restano i nomi dei file."""
+    for f in (Path(d) / "universo.csv", Path(d).parent / "universo.csv"):
+        if f.exists():
+            u = pd.read_csv(f, dtype=str, keep_default_na=False, comment="#", skipinitialspace=True)
+            u.columns = [c.strip() for c in u.columns]
+            return {r["pronti"].strip(): r["mercato"].strip() for _, r in u.iterrows() if r["pronti"].strip()}
+    return {}
 
 
 def mercati(info: dict) -> list[str]:
@@ -383,21 +407,132 @@ def operazioni_di(r: pd.Series, d_h1: Path, cache: Path) -> dict:
     return esegui(d, spec, piano(d), direzione(r["idea"], segnali(d), d), r["tenuta"], r["stop"], r["target"])
 
 
+# ----------------------------------------------------------------------------- controlli (punto E)
+
+T_SVILUPPO_MIN = 1.0
+GIUDIZI = ("regge", "debole nel 2007-2017", "spinta del mercato")
+
+
+def una_direzione(idea: tuple) -> int:
+    """+1 se l'idea compra sempre, -1 se vende sempre, 0 se va nei due versi."""
+    k = idea[0]
+    if k in ("ibs", "rsi2", "serie3", "rottura", "giorno forte"):
+        return int(idea[-1])
+    if k in ("ibs sopra media 200", "rsi2 sopra media 200", "fine mese"):
+        return 1
+    if k == "settimana":
+        return int(idea[2])
+    return 0
+
+
+def contro_il_mercato(idea: tuple, d: fb.Dati, op: dict) -> dict:
+    """Per le idee in una sola direzione: il guadagno (somma degli R) negli anni in cui il mercato è andato contro."""
+    verso = una_direzione(idea)
+    per_anno = pd.Series(op["R"]).groupby(op["anno"]).sum()
+    mov = fb.movimento_annuo(d)
+    contro = [y for y in per_anno.index if verso != 0 and np.sign(mov.get(y, 0.0)) == -verso]
+    return {"anni_contro": len(contro), "anni_contro_positivi": int((per_anno[contro] > 0).sum()) if contro else 0,
+            "r_anni_contro": float(per_anno[contro].sum()) if contro else float("nan")}
+
+
+def giudizio(r: pd.Series) -> str:
+    if una_direzione(r["idea"]) != 0 and not r.get("r_anni_contro", np.nan) > 0:
+        return "spinta del mercato"
+    if not r["t_s"] >= T_SVILUPPO_MIN:
+        return "debole nel 2007-2017"
+    return "regge"
+
+
+# ----------------------------------------------------------------------------- gestione su tutta la storia (punto F)
+
+RISCHI_LUNGA = (0.01, 0.02, 0.05, 0.10, 0.20, 0.35)
+
+
+def fattori_annui(op: dict, f: float) -> pd.Series:
+    """Per ogni anno (dell'ingresso) quante volte cresce un conto che parte da 100 € all'inizio dell'anno, con le
+    operazioni di quell'anno sovrapposte come nella realtà (0 = azzerato)."""
+    out = {}
+    for y in np.unique(op["anno"]):
+        m = op["anno"] == y
+        c, _ = cresci_insieme(op["t_in"][m], op["t_out"][m], op["R"][m], op["E"][m] / op["sl"][m], f, fb.LEVA,
+                              fb.PARTENZA, fb.ROVINA)
+        out[int(y)] = (c[-1] if c.size else fb.PARTENZA) / fb.PARTENZA
+    return pd.Series(out)
+
+
+def gestione_lunga(op: dict, nome: str, livelli: tuple = RISCHI_LUNGA, anni: int = fb.ANNI_PERCORSO,
+                   n: int = fb.N_ANNI_SIM, seme: int = fb.SEME) -> dict:
+    """Come fabbrica.gestione_lunga, ma con le operazioni sovrapposte: il conto da 100 € in ordine vero e percorsi di
+    `anni` anni fatti di anni veri estratti a caso."""
+    ordine = np.argsort(op["t_out"], kind="stable")
+    rng = np.random.default_rng(seme)
+    righe, curve = [], {}
+    for f in livelli:
+        cur, calo = cresci_insieme(op["t_in"], op["t_out"], op["R"], op["E"] / op["sl"], f, fb.LEVA, fb.PARTENZA,
+                                   fb.ROVINA)
+        fa = fattori_annui(op, f)
+        k = rng.integers(0, fa.size, (n, anni))
+        fine_anno = fb.PARTENZA * np.cumprod(fa.to_numpy()[k], axis=1)
+        fine_anno = np.where(np.minimum.accumulate(fine_anno, axis=1) < fb.ROVINA, 0.0, fine_anno)
+        tipico = float(fa.median())
+        meta, anni_med, quota = fb.anni_per_stipendio(fine_anno, tipico)
+        righe.append({"rischio": f, "fine": float(cur[-1]) if cur.size else fb.PARTENZA, "calo": float(calo),
+                      "anno_peggiore": float(fa.min()), "anno_migliore": float(fa.max()), "anno_tipico": tipico,
+                      "anni_in_perdita": int((fa < 1).sum()), "anni": int(fa.size),
+                      "dopo_1": float(np.median(fine_anno[:, 0])), "dopo_3": float(np.median(fine_anno[:, 2])),
+                      "dopo_5": float(np.median(fine_anno[:, 4])),
+                      "dopo_5_p10": float(np.percentile(fine_anno[:, 4], 10)),
+                      "azzerati": float((fine_anno[:, -1] <= 0).mean()), "meta": meta, "anni_stipendio": anni_med,
+                      "quota_stipendio": quota})
+        curve[f] = pd.Series(cur, index=pd.to_datetime(op["t_out"][ordine] * 60, unit="s"))
+    u = op["R"]
+    durata = max((op["t_out"].max() - op["t_in"].min()) / fb.MIN_GIORNO / 365.25, 1.0)
+    return {"nome": nome, "tab": pd.DataFrame(righe), "kelly": fb.kelly(u), "per_anno": int(round(u.size / durata)),
+            "primo_anno": int(op["anno"].min()), "ultimo_anno": int(op["anno"].max()), "n": int(u.size),
+            "media": float(u.mean()), "t": fb._t(u), "curve": curve}
+
+
+def unisci(ops: list[dict]) -> dict:
+    chiavi = ("giorno", "anno", "t_in", "t_out", "R", "R2", "E", "sl")
+    tutto = {k: np.concatenate([o[k] for o in ops]) for k in chiavi}
+    ordine = np.argsort(tutto["t_in"], kind="stable")
+    return {k: v[ordine] for k, v in tutto.items()}
+
+
 def analyse(tab: pd.DataFrame, d_h1: Path, cache: Path) -> dict:
     sc = scegli(tab)
     migliori = sc.sort_values("t_s", ascending=False).head(10)
     passate = sc[sc["passa"]].sort_values("t_v", ascending=False)
     gest = {}
     for _, r in pd.concat([migliori.head(3), passate.head(10)]).drop_duplicates("chiave").iterrows():
-        gest[r["chiave"]] = gestione(operazioni_di(r, d_h1, cache), f"{r['simbolo']}: {descrivi(r['idea'])}")
+        nome = nomi_pubblici(d_h1).get(r["simbolo"], r["simbolo"])
+        gest[r["chiave"]] = gestione(operazioni_di(r, d_h1, cache), f"{nome}: {descrivi(r['idea'])}")
     port = None
     if len(passate) > 1:
         ops = [operazioni_di(r, d_h1, cache) for _, r in passate.iterrows()]
         tutto = {k: np.concatenate([o[k] for o in ops]) for k in ("t_in", "t_out", "R", "E", "sl", "anno")}
         port = gestione(tutto, f"tutte le {len(passate)} idee che passano insieme")
+    passate = passate.copy()
+    ops = {}
+    for i, r in passate.iterrows():
+        d, spec = carica(r["simbolo"], d_h1, cache)
+        ops[r["chiave"]] = op = esegui(d, spec, piano(d), direzione(r["idea"], segnali(d), d), r["tenuta"], r["stop"],
+                                      r["target"])
+        for k, x in contro_il_mercato(r["idea"], d, op).items():
+            passate.at[i, k] = x
+    passate["giudizio"] = [giudizio(r) for _, r in passate.iterrows()] if len(passate) else []
+    lunghe = {}
+    reggono = passate[passate["giudizio"] == "regge"] if len(passate) else passate
+    nomi = nomi_pubblici(d_h1)
+    for _, r in reggono.iterrows():
+        lunghe[r["chiave"]] = gestione_lunga(ops[r["chiave"]], f"{nomi.get(r['simbolo'], r['simbolo'])}: "
+                                                               f"{descrivi(r['idea'])}")
+    if len(reggono) > 1:
+        lunghe["insieme"] = gestione_lunga(unisci([ops[k] for k in reggono["chiave"]]),
+                                           f"le {len(reggono)} idee che reggono, insieme")
     return {"tab": tab, "scelte": sc, "migliori": migliori, "passate": passate, "gestione": gest,
-            "portafoglio": port, "n_varianti": len(tab), "n_idee": len(sc),
-            "n_mercati": sc["simbolo"].nunique()}
+            "portafoglio": port, "lunghe": lunghe, "n_varianti": len(tab), "n_idee": len(sc),
+            "n_mercati": sc["simbolo"].nunique(), "nomi": nomi}
 
 
 def _uscita(r: pd.Series) -> str:
@@ -420,21 +555,43 @@ def _tab_gestione(g: dict, rischi=(0.02, 0.05, 0.20, 0.50)) -> list[str]:
 
 def report(res: dict) -> str:
     sc, passate, migliori = res["scelte"], res["passate"], res["migliori"]
+    nomi = res.get("nomi", {})
+    nm = lambda x: nomi.get(x, x)
     belle = sc[sc["t_s"] >= 3]
     attese = fb.attese_per_fortuna(sc)
-    L = ["# Operazioni di più giorni: tante idee su 42 mercati dal 2007\n"]
-    L.append(f"Seconda parte della fabbrica di strategie: operazioni da 1 a 10 giorni, {res['n_mercati']} mercati a "
-             f"pronti (indici, valute, metalli, petrolio, titoli di stato), barre da 1 ora dal 2007. Costi: spread "
-             f"e swap di oggi. Regole fissate prima (in testa a `research/giorni.py`).\n")
+    L = ["# Operazioni di più giorni: tante idee sulle valute dal 2007\n"]
+    L.append(f"Seconda parte della fabbrica di strategie: operazioni da 1 a 10 giorni sui 42 mercati a pronti del "
+             f"broker, barre da 1 ora dal 2007. Per indici, oro, petrolio e platino però il broker ha una sola barra "
+             f"al giorno fino al 2018: senza la barra delle 02:00 non c'è nessuna operazione nel 2007-2017. Restano "
+             f"{res['n_mercati']} mercati con 20 anni di barre da 1 ora: le valute e l'argento. Costi: spread e swap "
+             f"di oggi. Regole fissate prima (in testa a `research/giorni.py`); i controlli dei punti E e F sono "
+             f"stati aggiunti dopo aver visto quante idee passano, e possono solo togliere idee.\n")
     L.append("## In breve\n")
     L.append(f"- **Provate {fb._n(res['n_idee'])} idee ({fb._n(res['n_varianti'])} varianti)**: IBS, RSI a 2 giorni, "
              f"serie di chiusure, rotture dei massimi e minimi, giorni forti, giorni della settimana, fine mese.")
     L.append(f"- **Nel 2007-2017 sembravano ottime {fb._n(len(belle))} idee** (t di almeno 3)." +
-             (f" Nel 2018-2026 le stesse fanno in media t = {fb._ft(belle['t_v'].mean())}; guadagna "
-              f"{fb._p((belle['media_v'] > 0).mean())} di loro." if len(belle) else ""))
+             (f" Nel 2018-2026 le stesse fanno in media t = {fb._ft(belle['t_v'].mean())}; ne guadagna "
+              f"{fb._art('il', (belle['media_v'] > 0).mean())}." if len(belle) else ""))
     L.append(f"- **Passano la verifica {len(passate)} idee su {fb._n(len(sc))}** (guadagno chiaro nel 2018-2026, in "
              f"almeno 6 anni su 9, anche con costi doppi). Per fortuna ne passerebbero al massimo circa "
-             f"{fb._n(attese)}.\n")
+             f"{fb._n(attese)}.")
+    if "giudizio" in passate:
+        conta = passate["giudizio"].value_counts()
+        L.append(f"- **Delle {len(passate)} idee che passano, {conta.get('spinta del mercato', 0)} sono solo la spinta "
+                 f"del mercato** (comprano o vendono sempre e perdono negli anni in cui il mercato va contro), "
+                 f"{conta.get('debole nel 2007-2017', 0)} erano deboli nel 2007-2017 e "
+                 f"**{conta.get('regge', 0)} reggono**.")
+    ins = res.get("lunghe", {}).get("insieme")
+    if ins is not None:
+        tab = ins["tab"].set_index("rischio")
+        for f in (0.01, 0.02):
+            if f in tab.index:
+                r = tab.loc[f]
+                L.append(f"- **Le idee che reggono, tutte insieme ({fb._n(ins['per_anno'])} operazioni l'anno), "
+                         f"con {fb._art('il', f)} a operazione:** anno tipico {fb._var(r['anno_tipico'])}, anno "
+                         f"peggiore {fb._var(r['anno_peggiore'])}, calo massimo {fb._p(r['calo'])}; 2.000 € al mese "
+                         f"in {fb._anni(r['anni_stipendio'])} anni.")
+    L.append("")
     L.append("## 1. Per famiglia\n")
     fam = sc.groupby("famiglia").agg(idee=("t_s", "size"), t_s=("t_s", "mean"), t_v=("t_v", "mean"),
                                      guadagnano=("media_v", lambda x: (x > 0).mean()), passano=("passa", "sum"))
@@ -447,19 +604,24 @@ def report(res: dict) -> str:
     L.append("| Mercato | Idea | Uscita | Operazioni | t 2007-2017 | t 2018-2026 | Media 2018-2026 (R) |")
     L.append("|---|---|---|---:|---:|---:|---:|")
     for _, r in migliori.iterrows():
-        L.append(f"| {r['simbolo']} | {descrivi(r['idea'])} | {_uscita(r)} | {fb._n(r['n_s'])} + {fb._n(r['n_v'])} | "
+        L.append(f"| {nm(r['simbolo'])} | {descrivi(r['idea'])} | {_uscita(r)} | {fb._n(r['n_s'])} + {fb._n(r['n_v'])} | "
                  f"{fb._ft(r['t_s'])} | {fb._ft(r['t_v'])} | {fb._n(r['media_v'], 2, True)} |")
     L.append("\n## 3. Le idee che passano\n")
     if len(passate) == 0:
         L.append("Nessuna.\n")
     else:
         L.append("| Mercato | Idea | Uscita | Operazioni 2018-2026 | Vinte | Media (R) | Costi doppi (R) | t 2007-2017 | "
-                 "t 2018-2026 | Anni in guadagno |")
-        L.append("|---|---|---|---:|---:|---:|---:|---:|---:|---:|")
+                 "t 2018-2026 | Anni in guadagno | Anni col mercato contro: in guadagno (R) | Giudizio |")
+        L.append("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|")
         for _, r in passate.iterrows():
-            L.append(f"| {r['simbolo']} | {descrivi(r['idea'])} | {_uscita(r)} | {fb._n(r['n_v'])} | "
+            contro = "-"
+            if una_direzione(r["idea"]) != 0 and r.get("anni_contro", 0) > 0:
+                contro = (f"{fb._n(r['anni_contro_positivi'])} su {fb._n(r['anni_contro'])} "
+                          f"({fb._n(r['r_anni_contro'], 1, True)})")
+            L.append(f"| {nm(r['simbolo'])} | {descrivi(r['idea'])} | {_uscita(r)} | {fb._n(r['n_v'])} | "
                      f"{fb._p(r['vinte_v'])} | {fb._n(r['media_v'], 2, True)} | {fb._n(r['media2_v'], 2, True)} | "
-                     f"{fb._ft(r['t_s'])} | {fb._ft(r['t_v'])} | {r['anni_positivi']} su 9 |")
+                     f"{fb._ft(r['t_s'])} | {fb._ft(r['t_v'])} | {r['anni_positivi']} su 9 | {contro} | "
+                     f"{r.get('giudizio', '')} |")
     L.append("\n## 4. Gestione aggressiva\n")
     L.append("Rischio fisso a operazione con interesse composto, leva massima 1:1000, partenza 100 €. Le operazioni "
              "aperte insieme si sommano.\n")
@@ -473,6 +635,30 @@ def report(res: dict) -> str:
         L.append(f"**{g['nome']}**\n")
         L += _tab_gestione(g)
         L.append("")
+    lunghe = res.get("lunghe", {})
+    if lunghe:
+        L.append("## 5. Le idee che reggono, su tutta la storia (2007-2026)\n")
+        L.append("Rischio fisso a operazione, operazioni sovrapposte come nella realtà. \"Anno tipico\" = la crescita "
+                 "di un anno a metà dei casi; i percorsi di 15 anni sono fatti di anni veri estratti a caso. Il conto "
+                 "che rende 2.000 € al mese è quello che, crescendo come l'anno tipico, guadagna 2.000 € al mese.\n")
+        L.append("| Idea | Operazioni l'anno | Media (R) | t | Rischio | Anno tipico | Anno peggiore | Calo massimo | "
+                 "2.000 € al mese dopo (anni) |")
+        L.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+        for k, g in lunghe.items():
+            if k == "insieme":
+                continue
+            f = fb.scelta_rischio(g)
+            r = g["tab"].set_index("rischio").loc[f]
+            L.append(f"| {g['nome']} | {fb._n(g['per_anno'])} | {fb._n(g['media'], 2, True)} | {fb._ft(g['t'])} | "
+                     f"{fb._p(f)} | {fb._var(r['anno_tipico'])} | {fb._var(r['anno_peggiore'])} | "
+                     f"{fb._p(r['calo'])} | {fb._anni(r['anni_stipendio'])} |")
+        L.append("\nPer ogni idea il rischio che fa crescere di più dopo 5 anni senza azzerare più dell'1% dei conti.\n")
+        if "insieme" in lunghe:
+            g = lunghe["insieme"]
+            L.append(f"**{g['nome']}**: {fb._n(g['n'])} operazioni ({fb._n(g['per_anno'])} l'anno), in media "
+                     f"{fb._n(g['media'], 2, True)} R, t = {fb._ft(g['t'])}.\n")
+            L += fb._tab_lunga(g)
+            L.append("")
     return "\n".join(L)
 
 

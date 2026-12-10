@@ -110,3 +110,27 @@ def test_idee():
     assert len(tutte) == len(set(tutte)) == 46
     for idea in tutte:
         assert gi.descrivi(idea) != str(idea)
+
+
+def test_giudizio():
+    r = pd.Series({"idea": ("ibs", 1), "t_s": 2.0, "r_anni_contro": -1.0})
+    assert gi.giudizio(r) == "spinta del mercato"
+    r["r_anni_contro"] = 3.0
+    assert gi.giudizio(r) == "regge"
+    r["t_s"] = 0.5
+    assert gi.giudizio(r) == "debole nel 2007-2017"
+    assert gi.giudizio(pd.Series({"idea": ("ibs", 0), "t_s": 2.0, "r_anni_contro": np.nan})) == "regge"
+    assert gi.una_direzione(("settimana", 2, -1)) == -1 and gi.una_direzione(("fine mese",)) == 1
+
+
+def test_fattori_annui_e_gestione_lunga():
+    g = lambda s: pd.Timestamp(s).value // 60_000_000_000
+    op = {"t_in": np.array([g("2020-03-02"), g("2021-03-01")]), "t_out": np.array([g("2020-03-03"), g("2021-03-02")]),
+          "R": np.array([1.0, -1.0]), "E": np.array([100.0, 100.0]), "sl": np.array([1.0, 1.0]),
+          "anno": np.array([2020, 2021]), "giorno": np.array([0, 365])}
+    fa = gi.fattori_annui(op, 0.1)
+    assert fa.to_dict() == pytest.approx({2020: 1.1, 2021: 0.9})
+    lunga = gi.gestione_lunga(op, "prova", livelli=(0.1,), anni=5, n=50)
+    r = lunga["tab"].iloc[0]
+    assert r["fine"] == pytest.approx(99.0) and r["anno_peggiore"] == pytest.approx(0.9)
+    assert lunga["per_anno"] == 2                      # due operazioni in un anno di storia
