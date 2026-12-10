@@ -8,9 +8,9 @@ Seconda parte della fabbrica di strategie: operazioni da 1 a 10 giorni sui 42 me
 - **Nel 2007-2017 sembravano ottime 11 idee** (t di almeno 3). Nel 2018-2026 le stesse fanno in media t = +0,8; ne guadagna il 73%.
 - **Passano la verifica 22 idee su 874** (guadagno chiaro nel 2018-2026, in almeno 6 anni su 9, anche con costi doppi). Per fortuna ne passerebbero al massimo circa 12.
 - **Delle 22 idee che passano, 9 sono solo la spinta del mercato** (comprano o vendono sempre e perdono negli anni in cui il mercato va contro), 3 erano deboli nel 2007-2017 e **10 reggono**.
-- **Le idee che reggono, tutte insieme (282 operazioni l'anno), con l'1% a operazione:** anno tipico +40%, anno peggiore -11%, calo massimo 39%; 2.000 € al mese in più di 15 anni.
-- **Le idee che reggono, tutte insieme (282 operazioni l'anno), con il 2% a operazione:** anno tipico +82%, anno peggiore -30%, calo massimo 67%; 2.000 € al mese in 11 anni.
-- **Con gli swap del passato** (tassi di allora, punto 6) passano 22 idee e ne reggono 9; insieme, con il 2% a operazione: anno tipico +62%, anno peggiore -32%, calo massimo 65%; 2.000 € al mese in 14 anni.
+- **Le idee che reggono, tutte insieme (282 operazioni l'anno), con l'1% a operazione:** anno tipico +40%, anno peggiore -9%, calo massimo 39%; 2.000 € al mese in più di 15 anni.
+- **Le idee che reggono, tutte insieme (282 operazioni l'anno), con il 2% a operazione:** anno tipico +82%, anno peggiore -27%, calo massimo 67%; 2.000 € al mese in 11 anni.
+- **Con gli swap del passato** (tassi di allora, punto 6) passano 22 idee e ne reggono 9; insieme, con il 2% a operazione: anno tipico +63%, anno peggiore -32%, calo massimo 65%; 2.000 € al mese in 14 anni.
 
 ## 1. Per famiglia
 
@@ -76,18 +76,18 @@ Rischio fisso a operazione con interesse composto, leva massima 1:1000, partenza
 
 | Rischio per operazione | 100 € dal 2007 a fine 2017 | 100 € dal 2018 a oggi | All'anno dal 2018 | Calo massimo dal 2018 |
 |---|---:|---:|---:|---:|
-| 2% | 380 € | 106 € | 1% | 40% |
-| 5% | 1.280 € | 67,41 € | -4% | 74% |
-| 20% | 449 € | 0 € (conto azzerato) | - | 100% |
+| 2% | 377 € | 107 € | 1% | 40% |
+| 5% | 1.252 € | 68,82 € | -4% | 74% |
+| 20% | 656 € | 0 € (conto azzerato) | - | 100% |
 | 50% | 0 € (conto azzerato) | 0 € (conto azzerato) | - | 100% |
 
 **EURUSD: chiusura al massimo/minimo di 55 giorni, a favore, solo sell** (rischio che fa crescere di più: 30,5% col 2007-2017, 0,0% col 2018-2026)
 
 | Rischio per operazione | 100 € dal 2007 a fine 2017 | 100 € dal 2018 a oggi | All'anno dal 2018 | Calo massimo dal 2018 |
 |---|---:|---:|---:|---:|
-| 2% | 317 € | 69,26 € | -4% | 54% |
-| 5% | 921 € | 29,92 € | -13% | 88% |
-| 20% | 72,90 € | 0 € (conto azzerato) | - | 100% |
+| 2% | 316 € | 69,31 € | -4% | 54% |
+| 5% | 911 € | 30,09 € | -13% | 88% |
+| 20% | 104 € | 0 € (conto azzerato) | - | 100% |
 | 50% | 0 € (conto azzerato) | 0 € (conto azzerato) | - | 100% |
 
 **USDSEK: RSI a 2 giorni (sotto 10 buy, sopra 90 sell), solo buy** (rischio che fa crescere di più: 27,0% col 2007-2017, 16,6% col 2018-2026)
@@ -95,7 +95,7 @@ Rischio fisso a operazione con interesse composto, leva massima 1:1000, partenza
 | Rischio per operazione | 100 € dal 2007 a fine 2017 | 100 € dal 2018 a oggi | All'anno dal 2018 | Calo massimo dal 2018 |
 |---|---:|---:|---:|---:|
 | 2% | 296 € | 183 € | 7% | 34% |
-| 5% | 992 € | 293 € | 13% | 70% |
+| 5% | 990 € | 296 € | 13% | 70% |
 | 20% | 0 € (conto azzerato) | 0 € (conto azzerato) | - | 100% |
 | 50% | 0 € (conto azzerato) | 0 € (conto azzerato) | - | 100% |
 
@@ -103,18 +103,18 @@ Rischio fisso a operazione con interesse composto, leva massima 1:1000, partenza
 
 | Rischio per operazione | 100 € dal 2007 a fine 2017 | 100 € dal 2018 a oggi | All'anno dal 2018 | Calo massimo dal 2018 |
 |---|---:|---:|---:|---:|
-| 2% | 97,98 € | 423 € | 17% | 20% |
-| 5% | 63,69 € | 2.673 € | 44% | 44% |
-| 20% | 0 € (conto azzerato) | 121.211 € | 121% | 94% |
+| 2% | 97,98 € | 414 € | 17% | 20% |
+| 5% | 63,69 € | 2.539 € | 44% | 44% |
+| 20% | 0 € (conto azzerato) | 96.855 € | 116% | 94% |
 | 50% | 0 € (conto azzerato) | 0 € (conto azzerato) | - | 100% |
 
 **EURGBP: chiusura al massimo/minimo di 10 giorni, contro, solo sell** (rischio che fa crescere di più: 11,3% col 2007-2017, 28,3% col 2018-2026)
 
 | Rischio per operazione | 100 € dal 2007 a fine 2017 | 100 € dal 2018 a oggi | All'anno dal 2018 | Calo massimo dal 2018 |
 |---|---:|---:|---:|---:|
-| 2% | 171 € | 242 € | 10% | 22% |
-| 5% | 230 € | 705 € | 24% | 48% |
-| 20% | 0 € (conto azzerato) | 167 € | 6% | 100% |
+| 2% | 167 € | 243 € | 10% | 22% |
+| 5% | 216 € | 714 € | 25% | 48% |
+| 20% | 0 € (conto azzerato) | 196 € | 8% | 100% |
 | 50% | 0 € (conto azzerato) | 0 € (conto azzerato) | - | 100% |
 
 **USDSGD: dopo un giorno forte, a favore, solo buy** (rischio che fa crescere di più: 3,9% col 2007-2017, 29,1% col 2018-2026)
@@ -122,8 +122,8 @@ Rischio fisso a operazione con interesse composto, leva massima 1:1000, partenza
 | Rischio per operazione | 100 € dal 2007 a fine 2017 | 100 € dal 2018 a oggi | All'anno dal 2018 | Calo massimo dal 2018 |
 |---|---:|---:|---:|---:|
 | 2% | 108 € | 211 € | 9% | 10% |
-| 5% | 95,05 € | 510 € | 20% | 24% |
-| 20% | 2,82 € | 2.757 € | 45% | 74% |
+| 5% | 95,04 € | 513 € | 20% | 24% |
+| 20% | 2,97 € | 2.914 € | 46% | 74% |
 | 50% | 0 € (conto azzerato) | 0 € (conto azzerato) | - | 100% |
 
 **USDJPY: RSI a 2 giorni (sotto 10 buy, sopra 90 sell), solo buy** (rischio che fa crescere di più: 20,7% col 2007-2017, 24,3% col 2018-2026)
@@ -131,35 +131,35 @@ Rischio fisso a operazione con interesse composto, leva massima 1:1000, partenza
 | Rischio per operazione | 100 € dal 2007 a fine 2017 | 100 € dal 2018 a oggi | All'anno dal 2018 | Calo massimo dal 2018 |
 |---|---:|---:|---:|---:|
 | 2% | 199 € | 187 € | 7% | 20% |
-| 5% | 418 € | 402 € | 17% | 45% |
-| 20% | 0 € (conto azzerato) | 149 € | 5% | 99% |
+| 5% | 413 € | 404 € | 17% | 45% |
+| 20% | 0 € (conto azzerato) | 141 € | 4% | 99% |
 | 50% | 0 € (conto azzerato) | 0 € (conto azzerato) | - | 100% |
 
 **USDJPY: dopo 3 chiusure di fila contro, solo buy** (rischio che fa crescere di più: 10,9% col 2007-2017, 19,4% col 2018-2026)
 
 | Rischio per operazione | 100 € dal 2007 a fine 2017 | 100 € dal 2018 a oggi | All'anno dal 2018 | Calo massimo dal 2018 |
 |---|---:|---:|---:|---:|
-| 2% | 179 € | 205 € | 8% | 21% |
-| 5% | 295 € | 482 € | 19% | 46% |
-| 20% | 0 € (conto azzerato) | 182 € | 7% | 97% |
+| 2% | 183 € | 205 € | 8% | 21% |
+| 5% | 308 € | 481 € | 19% | 46% |
+| 20% | 0 € (conto azzerato) | 174 € | 6% | 97% |
 | 50% | 0 € (conto azzerato) | 0 € (conto azzerato) | - | 100% |
 
 **EURGBP: chiusura al massimo/minimo di 20 giorni, contro, solo sell** (rischio che fa crescere di più: 8,4% col 2007-2017, 26,4% col 2018-2026)
 
 | Rischio per operazione | 100 € dal 2007 a fine 2017 | 100 € dal 2018 a oggi | All'anno dal 2018 | Calo massimo dal 2018 |
 |---|---:|---:|---:|---:|
-| 2% | 132 € | 175 € | 6% | 21% |
-| 5% | 133 € | 343 € | 15% | 47% |
-| 20% | 0 € (conto azzerato) | 136 € | 3% | 99% |
+| 2% | 129 € | 175 € | 6% | 21% |
+| 5% | 125 € | 345 € | 15% | 47% |
+| 20% | 0 € (conto azzerato) | 146 € | 4% | 99% |
 | 50% | 0 € (conto azzerato) | 0 € (conto azzerato) | - | 100% |
 
 **USDJPY: chiusura al massimo/minimo di 20 giorni, contro, solo buy** (rischio che fa crescere di più: 26,7% col 2007-2017, 25,4% col 2018-2026)
 
 | Rischio per operazione | 100 € dal 2007 a fine 2017 | 100 € dal 2018 a oggi | All'anno dal 2018 | Calo massimo dal 2018 |
 |---|---:|---:|---:|---:|
-| 2% | 248 € | 174 € | 6% | 16% |
-| 5% | 704 € | 341 € | 15% | 36% |
-| 20% | 0 € (conto azzerato) | 272 € | 12% | 94% |
+| 2% | 249 € | 174 € | 6% | 16% |
+| 5% | 706 € | 341 € | 15% | 36% |
+| 20% | 0 € (conto azzerato) | 228 € | 10% | 95% |
 | 50% | 0 € (conto azzerato) | 0 € (conto azzerato) | - | 100% |
 
 **EURJPY: chiusura al massimo/minimo di 55 giorni, contro, solo buy** (rischio che fa crescere di più: 5,2% col 2007-2017, 29,5% col 2018-2026)
@@ -167,16 +167,16 @@ Rischio fisso a operazione con interesse composto, leva massima 1:1000, partenza
 | Rischio per operazione | 100 € dal 2007 a fine 2017 | 100 € dal 2018 a oggi | All'anno dal 2018 | Calo massimo dal 2018 |
 |---|---:|---:|---:|---:|
 | 2% | 111 € | 165 € | 6% | 19% |
-| 5% | 73,64 € | 294 € | 13% | 43% |
-| 20% | 0 € (conto azzerato) | 135 € | 3% | 98% |
+| 5% | 73,68 € | 292 € | 13% | 43% |
+| 20% | 0 € (conto azzerato) | 110 € | 1% | 98% |
 | 50% | 0 € (conto azzerato) | 0 € (conto azzerato) | - | 100% |
 
 **USDSEK: chiusura al massimo/minimo di 10 giorni, contro, solo buy** (rischio che fa crescere di più: 21,9% col 2007-2017, 15,5% col 2018-2026)
 
 | Rischio per operazione | 100 € dal 2007 a fine 2017 | 100 € dal 2018 a oggi | All'anno dal 2018 | Calo massimo dal 2018 |
 |---|---:|---:|---:|---:|
-| 2% | 319 € | 223 € | 9% | 51% |
-| 5% | 857 € | 327 € | 14% | 88% |
+| 2% | 320 € | 224 € | 9% | 51% |
+| 5% | 868 € | 331 € | 14% | 88% |
 | 20% | 0 € (conto azzerato) | 0 € (conto azzerato) | - | 100% |
 | 50% | 0 € (conto azzerato) | 0 € (conto azzerato) | - | 100% |
 
@@ -184,16 +184,16 @@ Rischio fisso a operazione con interesse composto, leva massima 1:1000, partenza
 
 | Rischio per operazione | 100 € dal 2007 a fine 2017 | 100 € dal 2018 a oggi | All'anno dal 2018 | Calo massimo dal 2018 |
 |---|---:|---:|---:|---:|
-| 2% | 118 € | 211 € | 9% | 16% |
-| 5% | 126 € | 549 € | 21% | 37% |
-| 20% | 0 € (conto azzerato) | 3.406 € | 48% | 92% |
+| 2% | 116 € | 211 € | 9% | 16% |
+| 5% | 120 € | 546 € | 21% | 37% |
+| 20% | 0 € (conto azzerato) | 3.389 € | 48% | 92% |
 | 50% | 0 € (conto azzerato) | 0 € (conto azzerato) | - | 100% |
 
 **tutte le 22 idee che passano insieme**
 
 | Rischio per operazione | 100 € dal 2007 a fine 2017 | 100 € dal 2018 a oggi | All'anno dal 2018 | Calo massimo dal 2018 |
 |---|---:|---:|---:|---:|
-| 2% | 12.809 € | 16,9 milioni € | 284% | 80% |
+| 2% | 11.467 € | 11,2 milioni € | 267% | 80% |
 | 5% | 0 € (conto azzerato) | 0 € (conto azzerato) | - | 100% |
 | 20% | 0 € (conto azzerato) | 0 € (conto azzerato) | - | 100% |
 | 50% | 0 € (conto azzerato) | 0 € (conto azzerato) | - | 100% |
@@ -204,15 +204,15 @@ Rischio fisso a operazione, operazioni sovrapposte come nella realtà. "Anno tip
 
 | Idea | Operazioni l'anno | Media (R) | t | Rischio | Anno tipico | Anno peggiore | Calo massimo | 2.000 € al mese dopo (anni) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| USDJPY: RSI a 2 giorni (sotto 10 buy, sopra 90 sell), solo buy | 32 | +0,11 | +4,1 | 10% | +36% | -67% | 91% | più di 15 |
-| USDJPY: chiusura al massimo/minimo di 20 giorni, contro, solo buy | 27 | +0,15 | +4,6 | 10% | +31% | -59% | 68% | più di 15 |
+| USDJPY: RSI a 2 giorni (sotto 10 buy, sopra 90 sell), solo buy | 32 | +0,11 | +4,1 | 10% | +35% | -69% | 91% | più di 15 |
+| USDJPY: chiusura al massimo/minimo di 20 giorni, contro, solo buy | 27 | +0,15 | +4,6 | 10% | +31% | -60% | 68% | più di 15 |
 | USDSEK: chiusura al massimo/minimo di 10 giorni, contro, solo buy | 46 | +0,15 | +4,5 | 5% | +34% | -72% | 88% | più di 15 |
-| USDCAD: dopo 3 chiusure di fila contro, solo buy | 28 | +0,03 | +2,7 | 35% | +27% | -70% | 82% | più di 15 |
-| USDJPY: chiusura al massimo/minimo di 10 giorni, contro, solo buy | 40 | +0,10 | +3,8 | 10% | +7% | -67% | 91% | più di 15 |
+| USDCAD: dopo 3 chiusure di fila contro, solo buy | 28 | +0,03 | +2,7 | 35% | +25% | -70% | 82% | più di 15 |
+| USDJPY: chiusura al massimo/minimo di 10 giorni, contro, solo buy | 40 | +0,10 | +3,8 | 10% | +8% | -67% | 92% | più di 15 |
 | USDSEK: RSI a 2 giorni (sotto 10 buy, sopra 90 sell), solo buy | 32 | +0,17 | +4,4 | 5% | +22% | -53% | 70% | più di 15 |
 | USDZAR: RSI2 solo buy, sopra la media di 200 giorni | 15 | +0,20 | +3,4 | 10% | +6% | -29% | 61% | più di 15 |
-| EURGBP: RSI a 2 giorni (sotto 10 buy, sopra 90 sell), solo sell | 34 | +0,11 | +2,1 | 5% | +16% | -40% | 62% | più di 15 |
-| GBPUSD: RSI2 solo buy, sopra la media di 200 giorni | 12 | +0,09 | +2,4 | 35% | +41% | -67% | 97% | più di 15 |
+| EURGBP: RSI a 2 giorni (sotto 10 buy, sopra 90 sell), solo sell | 34 | +0,11 | +2,1 | 5% | +16% | -40% | 59% | più di 15 |
+| GBPUSD: RSI2 solo buy, sopra la media di 200 giorni | 12 | +0,09 | +2,4 | 20% | +29% | -44% | 83% | più di 15 |
 | USDCHF: dopo un giorno forte, a favore | 29 | +0,16 | +2,7 | 10% | +12% | -48% | 82% | più di 15 |
 
 Per ogni idea il rischio che fa crescere di più dopo 5 anni senza azzerare più dell'1% dei conti.
@@ -221,9 +221,9 @@ Per ogni idea il rischio che fa crescere di più dopo 5 anni senza azzerare più
 
 | Rischio per operazione | 100 € dal 2007 a oggi | Calo massimo | Anno peggiore | Anno tipico | Anni in perdita | Dopo 5 anni (a metà dei casi) | Conto che rende 2.000 € al mese | Anni per arrivarci da 100 € | Conti azzerati in 15 anni |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1% | 53.411 € | 39% | -11% | +40% | 4 su 20 | 487 € | 70.508 € | più di 15 (ci arriva il 3% dei percorsi) | 0% |
-| 2% | 6,0 milioni € | 67% | -30% | +82% | 4 su 20 | 1.687 € | 39.006 € | 11 (ci arriva l'87% dei percorsi) | 0% |
-| 5% | 370,3 milioni € | 99% | -87% | +157% | 5 su 20 | 4.712 € | 24.449 € | 7 (ci arriva il 90% dei percorsi) | 2% |
+| 1% | 52.538 € | 39% | -9% | +40% | 4 su 20 | 480 € | 70.464 € | più di 15 (ci arriva il 3% dei percorsi) | 0% |
+| 2% | 5,9 milioni € | 67% | -27% | +82% | 4 su 20 | 1.669 € | 38.941 € | 11 (ci arriva l'87% dei percorsi) | 0% |
+| 5% | 353,4 milioni € | 99% | -87% | +160% | 5 su 20 | 4.903 € | 24.157 € | 7 (ci arriva il 90% dei percorsi) | 2% |
 | 10% | 0 € (conto azzerato) | 100% | -100% | -91% | 12 su 20 | 0 € (conto azzerato) | - | - | 100% |
 | 20% | 0 € (conto azzerato) | 100% | -100% | -100% | 20 su 20 | 0 € (conto azzerato) | - | - | 100% |
 | 35% | 0 € (conto azzerato) | 100% | -100% | -100% | 20 su 20 | 0 € (conto azzerato) | - | - | 100% |
@@ -250,9 +250,9 @@ Passano 22 idee; 7 sono la spinta del mercato, 6 erano deboli nel 2007-2017, **9
 
 | Rischio per operazione | 100 € dal 2007 a oggi | Calo massimo | Anno peggiore | Anno tipico | Anni in perdita | Dopo 5 anni (a metà dei casi) | Conto che rende 2.000 € al mese | Anni per arrivarci da 100 € | Conti azzerati in 15 anni |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1% | 18.200 € | 38% | -14% | +30% | 3 su 20 | 373 € | 91.506 € | più di 15 (ci arriva meno dell'1% dei percorsi) | 0% |
-| 2% | 1,2 milioni € | 65% | -32% | +62% | 4 su 20 | 1.123 € | 48.471 € | 14 (ci arriva il 70% dei percorsi) | 0% |
-| 5% | 310,5 milioni € | 99% | -87% | +163% | 5 su 20 | 5.059 € | 23.793 € | 7 (ci arriva il 91% dei percorsi) | 1% |
-| 10% | 0 € (conto azzerato) | 100% | -100% | -51% | 11 su 20 | 0 € (conto azzerato) | - | - | 100% |
-| 20% | 0 € (conto azzerato) | 100% | -100% | -100% | 19 su 20 | 0 € (conto azzerato) | - | - | 100% |
+| 1% | 17.568 € | 38% | -14% | +30% | 3 su 20 | 369 € | 91.350 € | più di 15 (ci arriva meno dell'1% dei percorsi) | 0% |
+| 2% | 1,1 milioni € | 65% | -32% | +63% | 4 su 20 | 1.103 € | 48.295 € | 14 (ci arriva il 69% dei percorsi) | 0% |
+| 5% | 255,7 milioni € | 99% | -88% | +166% | 5 su 20 | 4.836 € | 23.541 € | 7 (ci arriva il 91% dei percorsi) | 1% |
+| 10% | 0 € (conto azzerato) | 100% | -100% | -47% | 11 su 20 | 0 € (conto azzerato) | - | - | 100% |
+| 20% | 0 € (conto azzerato) | 100% | -100% | -100% | 20 su 20 | 0 € (conto azzerato) | - | - | 100% |
 | 35% | 0 € (conto azzerato) | 100% | -100% | -100% | 20 su 20 | 0 € (conto azzerato) | - | - | 100% |

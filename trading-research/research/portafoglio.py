@@ -3,7 +3,7 @@
 Le idee vengono dagli studi precedenti (nessuna idea nuova, nessuna scelta nuova):
 - le idee di più giorni che reggono con gli swap del passato (research/giorni.py, punto G): 9;
 - l'idea dentro la giornata confermata su 20 anni (research/fabbrica.py): USDJPY, buy alla rottura del massimo della
-  notte asiatica.
+  notte asiatica (le 2 varianti confermate: fascia 01-10 e fascia 01-09).
 
 Già visto prima di scrivere queste regole (una prova veloce): il paniere con rischio fisso, con e senza i pesi del
 punto B. Il resto è fissato PRIMA di guardare i risultati.
@@ -187,7 +187,7 @@ def cresci_paniere(t_in, t_out, u, lpf, w, rmin, f, tetto, freno, soglia, leva, 
     a = 0
     for b in range(n):
         j = oo[b]
-        while a < n and t_in[oi[a]] < t_out[j]:
+        while a < n and t_in[oi[a]] <= t_out[j]:               # anche chi entra ed esce nella stessa barra
             i = oi[a]
             a += 1
             if eq <= 0.0:
@@ -265,7 +265,7 @@ def misura(op: dict, f: float, gestione: str = "base", minimo: float = 0.0, n: i
            "anni_in_perdita": int((fa < 1).sum()), "anni": int(fa.size),
            "partenze_mediana": float(p.median()), "partenze_peggiore": float(p.min()),
            "partenze_azzerate": int((p <= 0).sum()), "partenze": int(p.size),
-           "rischio_vero_primo_anno": float(np.median(quota[op["anno"] == primo])) if quota.size else np.nan,
+           "rischio_vero_primo_anno": _mediana(quota[(op["anno"] == primo) & (quota > 0)]),
            "meta": np.nan, "anni_stipendio": np.nan, "quota_stipendio": np.nan, "azzerati": np.nan}
     if minimo == 0:
         k = np.random.default_rng(seme).integers(0, fa.size, (n, anni))
@@ -274,6 +274,10 @@ def misura(op: dict, f: float, gestione: str = "base", minimo: float = 0.0, n: i
         out["meta"], out["anni_stipendio"], out["quota_stipendio"] = fb.anni_per_stipendio(fine_anno, tipico)
         out["azzerati"] = float((fine_anno[:, -1] <= 0).mean())
     return out
+
+
+def _mediana(x: np.ndarray) -> float:
+    return float(np.median(x)) if x.size else float("nan")
 
 
 def tabella(op: dict, gestioni=tuple(GESTIONI), rischi=RISCHI, minimo: float = 0.0) -> pd.DataFrame:
@@ -346,43 +350,68 @@ def _tab(t: pd.DataFrame, stipendio: bool = True, gestione: bool = True) -> list
     return L
 
 
+def capitale_standard(ide: pd.DataFrame, f: float) -> float:
+    """Il conto che serve su un conto standard perché il lotto minimo non superi il rischio voluto (a metà dei casi)."""
+    return float((ide["rmin_mediano"] / (f * ide["peso"])).max())
+
+
 def report(res: dict) -> str:
     tt, tv, tm = res["tutto"], res["verifica"], res["tutto_meta"]
     base = tt[tt["gestione"] == "base"].set_index("rischio")
+    freno = tt[tt["gestione"] == "freno"].set_index("rischio")
+    tetto = tt[tt["gestione"] == "tetto"].set_index("rischio")
     ide = res["idee"]
+    n_giorni = int((~ide["idea"].str.contains("rottura: notte")).sum())
+    n_dentro = len(ide) - n_giorni
     L = ["# Il paniere: tutte le idee che reggono sullo stesso conto\n",
-         f"Le {len(ide)} idee che hanno passato tutte le prove degli studi precedenti (9 di più giorni dallo studio "
-         "`giorni`, con gli swap del passato, e l'unica confermata dentro la giornata dalla `fabbrica`), tutte insieme "
-         f"sullo stesso conto dal {res['primo_anno']} al {res['ultimo_anno']}. Nessuna idea nuova: qui si prova solo "
-         "come gestire il rischio. Regole fissate prima, in testa a `research/portafoglio.py`.\n",
+         f"Tutto quello che ha passato le prove degli studi precedenti, sullo stesso conto dal {res['primo_anno']} al "
+         f"{res['ultimo_anno']}: {n_giorni} idee di più giorni (studio `giorni`, con gli swap del passato) e "
+         f"{n_dentro} varianti dell'idea confermata dentro la giornata (studio `fabbrica`: USDJPY, buy alla rottura "
+         "del massimo della notte asiatica). Nessuna idea nuova: qui si prova solo come gestire il rischio. Regole "
+         "fissate prima, in testa a `research/portafoglio.py`.\n",
          "## In breve\n",
-         f"- **{len(ide)} idee, {fb._n(res['n'])} operazioni ({fb._n(res['per_anno'])} l'anno)**, in media "
-         f"{fb._n(res['media'], 2, True)} R a operazione, t = {fb._ft(res['t'])}."]
+         f"- **{fb._n(res['n'])} operazioni in {res['ultimo_anno'] - res['primo_anno'] + 1} anni "
+         f"({fb._n(res['per_anno'])} l'anno)**, in media {fb._n(res['media'], 2, True)} R a operazione, "
+         f"t = {fb._ft(res['t'])}."]
+
+    def frase(r):
+        return (f"anno tipico {fb._var(r['anno_tipico'])}, anno peggiore {fb._var(r['anno_peggiore'])}, calo massimo "
+                f"{fb._p(r['calo'])}; 100 € messi a inizio anno, dopo {ANNI_PARTENZA} anni: "
+                f"{fb._euro(r['partenze_mediana'])} a metà dei casi, {fb._euro(r['partenze_peggiore'])} nel caso "
+                f"peggiore; 2.000 € al mese in {fb._anni(r['anni_stipendio'])} anni")
+
     for f in (0.02, 0.03):
         if f in base.index:
-            r = base.loc[f]
-            L.append(f"- **Con il {fb._p(f)} a operazione** (rischio fisso): anno tipico {fb._var(r['anno_tipico'])}, "
-                     f"anno peggiore {fb._var(r['anno_peggiore'])}, calo massimo {fb._p(r['calo'])}; 2.000 € al mese "
-                     f"in {fb._anni(r['anni_stipendio'])} anni.")
+            L.append(f"- **Con il {fb._p(f)} a operazione** (rischio fisso): {frase(base.loc[f])}.")
+    if 0.04 in freno.index:
+        L.append(f"- **Con il 4% e il freno** (metà rischio quando il conto è più del 25% sotto il massimo): "
+                 f"{frase(freno.loc[0.04])}.")
+    if 0.02 in tetto.index:
+        L.append(f"- **Il tetto al rischio aperto frena troppo**: con il 2% anno tipico "
+                 f"{fb._var(tetto.loc[0.02, 'anno_tipico'])}.")
     vb = tv[tv["gestione"] == "base"].set_index("rischio")
     if 0.02 in vb.index:
         r = vb.loc[0.02]
+        perdita = (f"{fb._n(r['anni_in_perdita'])} anni in perdita" if r["anni_in_perdita"] else
+                   "nessun anno in perdita")
         L.append(f"- **Solo negli anni di verifica ({PRIMO_VERIFICA}-{res['ultimo_anno']})**, con il 2%: anno tipico "
-                 f"{fb._var(r['anno_tipico'])}, anno peggiore {fb._var(r['anno_peggiore'])}, calo massimo "
+                 f"{fb._var(r['anno_tipico'])}, {perdita} (il peggiore {fb._var(r['anno_peggiore'])}), calo massimo "
                  f"{fb._p(r['calo'])}.")
     mb = tm[tm["gestione"] == "base"].set_index("rischio")
     if 0.02 in mb.index:
         r = mb.loc[0.02]
-        L.append(f"- **Se metà del guadagno fosse fortuna**, con il 2%: anno tipico {fb._var(r['anno_tipico'])}, calo "
-                 f"massimo {fb._p(r['calo'])}; 2.000 € al mese in {fb._anni(r['anni_stipendio'])} anni.")
+        q = fb._art("il", r["quota_stipendio"]) if r["quota_stipendio"] >= 0.01 else "meno dell'1%"
+        L.append(f"- **Se metà del guadagno fosse fortuna**, con il 2%: anno tipico {fb._var(r['anno_tipico'])}, anno "
+                 f"peggiore {fb._var(r['anno_peggiore'])}, calo massimo {fb._p(r['calo'])}; i 2.000 € al mese in 15 "
+                 f"anni li raggiunge {q} dei percorsi.")
     st = res["standard"].set_index("rischio")
     if 0.02 in st.index:
         r = st.loc[0.02]
-        L.append(f"- **Con 100 € su un conto standard il lotto minimo (0,01) rischia troppo**: nel primo anno "
-                 f"l'operazione tipica rischia {fb._p(r['rischio_vero_primo_anno'])} del conto invece del 2%. "
-                 f"Partendo con 100 € in un anno qualunque, dopo {ANNI_PARTENZA} anni il conto a metà dei casi è "
-                 f"{fb._euro(r['partenze_mediana'])}, nel caso peggiore {fb._euro(r['partenze_peggiore'])}. Su un "
-                 f"conto cent (lotti 100 volte più piccoli) il problema non c'è.")
+        L.append(f"- **Con 100 € serve un conto cent.** Su un conto standard il lotto minimo (0,01) rischia da "
+                 f"{fb._n(ide['rmin_mediano'].min(), 0)} a {fb._n(ide['rmin_mediano'].max(), 0)} € a operazione: "
+                 f"partendo con 100 € il conto si azzera in {fb._n(r['partenze_azzerate'])} partenze su "
+                 f"{fb._n(r['partenze'])}. Per rischiare il 2% su un conto standard servono circa "
+                 f"{fb._euro(capitale_standard(ide, 0.02))}.")
     L.append("- **Una crescita del 70-80% al giorno non c'è**: il meglio che regge è il conto che raddoppia o triplica "
              "in un anno tipico, con cali che possono superare la metà del conto.\n")
 
@@ -445,8 +474,8 @@ def plot(res: dict, path: Path) -> None:
     s = res["curve_meta"][0.02].clip(lower=0.01)
     a1.plot(s.index, s.values, color=fb.ARANCIO, lw=1.6, ls="--", label="rischio 2%, metà del guadagno")
     a1.axvline(pd.Timestamp(f"{PRIMO_VERIFICA}-01-01"), color=fb.INK2, lw=0.8)
-    a1.text(pd.Timestamp(f"{PRIMO_VERIFICA - 1}-11-01"), 0.03, "da qui anni di verifica",
-            transform=a1.get_xaxis_transform(), color=fb.INK2, fontsize=7.5, rotation=90, va="bottom", ha="right")
+    a1.text(pd.Timestamp(f"{PRIMO_VERIFICA}-03-01"), 0.03, "anni di verifica →", transform=a1.get_xaxis_transform(),
+            color=fb.INK2, fontsize=8, va="bottom", ha="left")
     a1.axhline(fb.PARTENZA, color=fb.INK2, lw=0.8, ls=":")
     a1.set_yscale("log")
     a1.yaxis.set_major_formatter(FuncFormatter(lambda v, _: fb._euro(v).replace(" (conto azzerato)", "")))
@@ -457,6 +486,7 @@ def plot(res: dict, path: Path) -> None:
     v = 100 * (fa - 1)
     a2.bar(fa.index, v.values, color=[fb.BLU if x >= 0 else fb.ARANCIO for x in v.values], width=0.7)
     a2.axhline(0, color=fb.INK2, lw=0.8)
+    a2.set_xticks(range(int(fa.index.min()) + 1, int(fa.index.max()) + 1, 3))
     a2.set_ylabel("% nell'anno", color=fb.INK2, fontsize=9)
     a2.set_title("Anno per anno, rischio 2% a operazione", color=fb.INK, fontsize=10.5, loc="left")
     for a in (a1, a2):
@@ -464,8 +494,9 @@ def plot(res: dict, path: Path) -> None:
         a.set_axisbelow(True)
         a.spines[["top", "right"]].set_visible(False)
         a.tick_params(colors=fb.INK2, labelsize=8.5)
-    fig.suptitle(f"Il paniere: {len(res['idee'])} idee verificate, circa {fb._n(res['per_anno'])} operazioni l'anno",
-                 color=fb.INK, fontsize=13, x=0.02, ha="left")
+    n_giorni = int((~res["idee"]["idea"].str.contains("rottura: notte")).sum())
+    fig.suptitle(f"Il paniere: {n_giorni} idee di più giorni e 1 dentro la giornata, circa "
+                 f"{fb._n(res['per_anno'])} operazioni l'anno", color=fb.INK, fontsize=13, x=0.02, ha="left")
     fig.subplots_adjust(left=0.06, right=0.985, top=0.86, bottom=0.08, wspace=0.18)
     fig.savefig(path, dpi=200)
     plt.close(fig)

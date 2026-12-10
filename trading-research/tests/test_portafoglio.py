@@ -45,6 +45,13 @@ def test_base_come_giorni():
     assert quota == pytest.approx(0.03)
 
 
+def test_stessa_barra_e_tetto_che_si_libera():
+    # chi entra ed esce nello stesso minuto conta, e libera il suo rischio per le operazioni dopo
+    op = _op(["2024-01-01", "2024-01-02", "2024-01-03"], ["2024-01-01", "2024-01-10", "2024-01-10"], [-1.0, 1.0, 1.0])
+    c, _, q = _cresci(op, 0.1, tetto=1.0)
+    assert c[0] == pytest.approx(90.0) and q == pytest.approx([0.1, 0.1, 0.0])
+
+
 def test_peso():
     op = _op(["2024-01-01"], ["2024-01-02"], [1.0], w=np.array([0.5]))
     c, _, q = _cresci(op, 0.1)

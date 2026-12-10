@@ -103,6 +103,8 @@ def test_cresci_insieme_rischio_sul_conto_all_ingresso():
     assert calo == pytest.approx(1 - 100 / 110)
     curva, _ = gi.cresci_insieme(np.array([0, 12]), t_out, u, lpf, 0.1, 1000.0, 100.0, 1.0)
     assert curva == pytest.approx([110.0, 99.0])            # entra dopo: rischia l'11% di 110
+    curva, _ = gi.cresci_insieme(np.array([3]), np.array([3]), np.array([-1.0]), np.zeros(1), 0.1, 1000.0, 100.0, 1.0)
+    assert curva == pytest.approx([90.0])                    # entra ed esce nella stessa barra: conta lo stesso
 
 
 def test_idee():

@@ -388,7 +388,7 @@ def cresci_insieme(t_in, t_out, u, lpf, f, leva, partenza, rovina):
     a = 0
     for b in range(n):
         j = ordine_out[b]
-        while a < n and t_in[ordine_in[a]] < t_out[j]:
+        while a < n and t_in[ordine_in[a]] <= t_out[j]:        # anche chi entra ed esce nella stessa barra
             i = ordine_in[a]
             fe = min(f, leva / lpf[i]) if lpf[i] > 0 else f
             rischio[i] = fe * eq if eq > 0 else 0.0
