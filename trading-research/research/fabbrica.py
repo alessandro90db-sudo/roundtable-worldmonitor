@@ -219,7 +219,7 @@ def fine_giornata(d: Dati) -> tuple[np.ndarray, np.ndarray]:
 # ----------------------------------------------------------------------------- simulazione
 
 @njit(cache=True)
-def simula(t, o, h, l, c, i_in, i_fine, i_out, out_open, modo, d0, su, giu, sl, tp, solo, durata):
+def simula(t, o, h, l, c, i_in, i_fine, i_out, out_open, modo, d0, su, giu, sl, tp, solo, durata, pessimista=False):
     """Al massimo un'operazione per giorno. Prezzi in punti.
 
     modo 0: a mercato all'apertura della barra i_in, direzione d0 (+1 buy, -1 sell, 0 niente);
@@ -229,6 +229,8 @@ def simula(t, o, h, l, c, i_in, i_fine, i_out, out_open, modo, d0, su, giu, sl, 
     chiusura di i_out, oppure `durata` minuti dopo l'ingresso (0 = no).
     Ritorna direzione, prezzo di ingresso, prezzo di uscita, barra di ingresso, barra di uscita, esito (1 target,
     -1 stop, 0 tempo) per giorno; direzione 0 = nessuna operazione.
+    pessimista: in ogni barra con l'operazione aperta (anche quella dell'ingresso), se lo stop è dentro il minimo e il
+    massimo della barra, l'operazione esce allo stop (prima del target).
     """
     n = i_in.size
     dd = np.zeros(n, np.int64)
@@ -320,6 +322,12 @@ def simula(t, o, h, l, c, i_in, i_fine, i_out, out_open, modo, d0, su, giu, sl, 
                 if fatto:
                     jx = j
                     break
+            if pessimista and stato == 1 and ((d > 0 and l[j] <= SLl) or (d < 0 and h[j] >= SLl)):
+                X = SLl
+                es = -1
+                jx = j
+                fatto = True
+                break
             # percorso dentro la barra
             pts[0] = o[j]
             if c[j] >= o[j]:
@@ -358,6 +366,11 @@ def simula(t, o, h, l, c, i_in, i_fine, i_out, out_open, modo, d0, su, giu, sl, 
                     TPl = E + d * tp[k]
                     t_lim = t[j] + durata
                     a = E
+                    if pessimista and ((d > 0 and l[j] <= SLl) or (d < 0 and h[j] >= SLl)):
+                        X = SLl
+                        es = -1
+                        fatto = True
+                        break
                 if b > a:
                     if d > 0:
                         if usa_tp and b >= TPl:
@@ -580,8 +593,9 @@ def nome_stop(s: tuple) -> str:
     return (f"{s[1]:.2f} escursioni" if s[0] == "V" else f"{s[1]:.1f} fasce").replace(".", ",")
 
 
-def esegui(d: Dati, ing: Ingresso, stop: tuple, target: float, durata: int, fine: tuple | None = None) -> dict:
-    """Le operazioni di una variante: un dizionario di array (una riga per operazione)."""
+def esegui(d: Dati, ing: Ingresso, stop: tuple, target: float, durata: int, fine: tuple | None = None,
+           pessimista: bool = False) -> dict:
+    """Le operazioni di una variante: un dizionario di array (una riga per operazione). `pessimista`: vedi simula."""
     tipo, x = stop
     sl = x * (d.V if tipo == "V" else ing.F)
     sp = d.spread[np.maximum(ing.i_in, 0)]
@@ -589,7 +603,7 @@ def esegui(d: Dati, ing: Ingresso, stop: tuple, target: float, durata: int, fine
     tp = target * sl
     i_out, aperta = fine if fine is not None else fine_giornata(d)
     dd, E, X, JI, JX, ES = simula(d.t, d.o, d.h, d.l, d.c, ing.i_in, ing.i_fine, i_out, aperta, ing.modo, ing.d0,
-                                  ing.su, ing.giu, sl, tp, ing.solo, int(durata))
+                                  ing.su, ing.giu, sl, tp, ing.solo, int(durata), pessimista)
     k = np.flatnonzero(dd != 0)
     costo = d.spread[JI[k]]
     lordo = dd[k] * (X[k] - E[k])
