@@ -54,6 +54,10 @@ G. Il paniere prudente: le stesse idee, nello stesso ordine e con gli stessi pes
       in più a ogni operazione).
    Stesse gestioni e misure; anche solo negli anni di verifica e con metà del guadagno (punto D1, con le medie del
    paniere prudente).
+   4. Quale prova sulle barre da 1 ora è più vicina al vero: dove ci sono le barre da 1 minuto (USDJPY, oro e Nikkei,
+      dal 2021, gli stessi prezzi delle barre da 1 ora), le idee delle ore rifatte sulle barre da 1 minuto con gli
+      stessi costi (lo spread di oggi dell'ora delle barre da 1 ora, una volta sola); per ogni idea la media degli R
+      del 2021-2026 sulle barre da 1 minuto, sulle barre da 1 ora come nello studio e da pessimisti.
 
     MT5_H1=/cartella/1h MT5_DATI=/cartella/1m FABBRICA_CACHE=/cartella/lavoro python -m research.portafoglio [grande]
 
@@ -99,29 +103,37 @@ STUDI = {"giorni": "più giorni, valute", "fabbrica": "dentro la giornata, barre
 
 # ----------------------------------------------------------------------------- idee e pesi
 
-def idee(cache: Path, d_h1: Path, d_m1: Path | None = None) -> list[dict]:
-    """Le idee del paniere: [{nome, simbolo, spec, op}], con op come in giorni.esegui."""
+def costi_doppi(op: dict) -> dict:
+    """Punto G3: R con i costi doppi (R2 degli studi di origine)."""
+    return {**op, "R": op["R2"]}
+
+
+def idee(cache: Path, d_h1: Path, d_m1: Path | None = None, prudente: bool = False) -> list[dict]:
+    """Le idee del paniere: [{nome, simbolo, spec, op}], con op come in giorni.esegui. `prudente`: punto G."""
     pub = gi.nomi_pubblici(d_h1)
     out = []
     ga = pickle.load(open(cache / "giorni_analisi.pkl", "rb"))["storici"]["passate"]
     for _, r in ga[ga["giudizio"] == "regge"].iterrows():
         _, spec = gi.carica(r["simbolo"], d_h1, cache)
+        op = gi.operazioni_di(r, d_h1, cache, True, pessimista=prudente, costo_uscita=prudente)
         out.append({"nome": f"{pub.get(r['simbolo'], r['simbolo'])}: {gi.descrivi(r['idea'])}",
-                    "simbolo": r["simbolo"], "spec": spec, "op": gi.operazioni_di(r, d_h1, cache, True),
+                    "simbolo": r["simbolo"], "spec": spec, "op": costi_doppi(op) if prudente else op,
                     "studio": "giorni", "verifica_da": PRIMO_VERIFICA})
     fa = pickle.load(open(cache / "analisi.pkl", "rb"))["passate"]
     for _, r in fa[fa["giudizio"] == "confermata"].iterrows():
         _, spec = gi.carica(r["simbolo"], d_h1, cache)
         dh = fb.carica_h1(r["simbolo"], d_h1, d_m1)
+        op = fb.storia_lunga(r, cache, dh, pessimista=prudente, costo_uscita=prudente)
         out.append({"nome": f"{pub.get(r['simbolo'], r['simbolo'])}: {fb.descrivi(r['idea'])}",
-                    "simbolo": r["simbolo"], "spec": spec, "op": fb.storia_lunga(r, cache, dh),
+                    "simbolo": r["simbolo"], "spec": spec, "op": costi_doppi(op) if prudente else op,
                     "studio": "fabbrica", "verifica_da": PRIMO_VERIFICA})
     return out
 
 
-def idee_nuove(cache: Path, d_h1: Path) -> list[dict]:
+def idee_nuove(cache: Path, d_h1: Path, prudente: bool = False) -> list[dict]:
     """Punto F: le idee che reggono negli studi research/ore.py e research/giorni_b.py, con le operazioni salvate da
-    quegli studi (ore_analisi.pkl e giorni_b_analisi.pkl), nell'ordine dei loro rapporti."""
+    quegli studi (ore_analisi.pkl e giorni_b_analisi.pkl), nell'ordine dei loro rapporti. `prudente`: punto G (le
+    idee delle ore rifatte da pessimisti; quelle di giorni_b lo sono già)."""
     from research import ore
     pub = gi.nomi_pubblici(d_h1)
     out = []
@@ -129,13 +141,17 @@ def idee_nuove(cache: Path, d_h1: Path) -> list[dict]:
         a = pickle.load(open(cache / file, "rb"))
         p = a["passate"]
         for _, r in p[p["giudizio"] == "regge"].iterrows():
-            _, spec = gi.carica(r["simbolo"], d_h1, cache)
+            d, spec = gi.carica(r["simbolo"], d_h1, cache)
+            op = a["ops"][r["chiave"]]
             if studio == "ore":
                 nome, da = ore.descrivi(r["idea"]), ore.PARTI[r["parte"]]["verifica"][0]
+                if prudente:
+                    op = ore.operazioni(r, d, pessimista=True)
             else:
                 nome, da = gi.descrivi(r["idea"]), gi.FINE_SVILUPPO + 1
             out.append({"nome": f"{pub.get(r['simbolo'], r['simbolo'])}: {nome}", "simbolo": r["simbolo"],
-                        "spec": spec, "op": a["ops"][r["chiave"]], "studio": studio, "verifica_da": int(da)})
+                        "spec": spec, "op": costi_doppi(op) if prudente else op, "studio": studio,
+                        "verifica_da": int(da)})
     return out
 
 
@@ -193,9 +209,10 @@ def rischio_lotto_minimo(x: dict, d_eurusd: fb.Dati, d_usdjpy: fb.Dati | None = 
     return spec.lotto_min * spec.contratto * op["sl"] * spec.point * cambio
 
 
-def paniere(items: list[dict], rmin: list[np.ndarray] | None = None) -> dict:
-    """Tutte le operazioni insieme, in ordine di ingresso, con idea, peso e rischio del lotto minimo."""
-    g, w = gruppi([x["op"] for x in items])
+def paniere(items: list[dict], rmin: list[np.ndarray] | None = None, pesi: tuple | None = None) -> dict:
+    """Tutte le operazioni insieme, in ordine di ingresso, con idea, peso e rischio del lotto minimo. `pesi`: gruppi
+    e pesi dati da fuori (punto G: quelli del punto F); di base dagli R mensili delle idee (punto B)."""
+    g, w = gruppi([x["op"] for x in items]) if pesi is None else (np.asarray(pesi[0]), np.asarray(pesi[1]))
     parti = []
     for i, x in enumerate(items):
         o = x["op"]
@@ -374,8 +391,9 @@ def descrivi_idee(items: list[dict], op: dict) -> pd.DataFrame:
     return pd.DataFrame(righe)
 
 
-def analyse(items: list[dict], rmin: list[np.ndarray], rischi=RISCHI, curve=(0.02, 0.03), rif: float = 0.02) -> dict:
-    op = paniere(items, rmin)
+def analyse(items: list[dict], rmin: list[np.ndarray], rischi=RISCHI, curve=(0.02, 0.03), rif: float = 0.02,
+            pesi: tuple | None = None) -> dict:
+    op = paniere(items, rmin, pesi)
     tutto = {"tutto": op, "verifica": scegli_verifica(op, anni_di_verifica(items))}
     res = {"idee": descrivi_idee(items, op), "n": int(op["R"].size), "media": float(op["R"].mean()),
            "t": fb._t(op["R"]), "primo_anno": int(op["anno"].min()), "ultimo_anno": int(op["anno"].max()),
@@ -598,6 +616,10 @@ def calcola_grande(cache: Path, d_h1: Path, d_m1: Path | None = None) -> dict:
     res = analyse(tutti, rmin, RISCHI_GRANDE, CURVE_GRANDE, RIF_GRANDE)
     res["piccolo"] = confronto(items, rmin[:len(items)])
     res["n_piccolo"] = len(items)
+    prudenti = idee(cache, d_h1, d_m1, prudente=True) + idee_nuove(cache, d_h1, prudente=True)
+    rmin_p = [rischio_lotto_minimo(x, d_eu, d_jp) for x in prudenti]
+    res["prudente"] = analyse(prudenti, rmin_p, RISCHI_GRANDE, CURVE_GRANDE, RIF_GRANDE,
+                              pesi=(res["idee"]["gruppo"].to_numpy(), res["idee"]["peso"].to_numpy()))
     return res
 
 

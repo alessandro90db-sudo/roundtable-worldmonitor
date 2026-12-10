@@ -1102,9 +1102,10 @@ def gestione_lunga(op: dict, nome: str, livelli: tuple = RISCHI_LUNGA, anni: int
 
 # ----------------------------------------------------------------------------- analisi
 
-def operazioni_di(riga: pd.Series, cache: Path) -> dict:
+def operazioni_di(riga: pd.Series, cache: Path, pessimista: bool = False, costo_uscita: bool = False) -> dict:
     d = carica(riga["simbolo"], cache)
-    return esegui(d, ingresso(d, riga["idea"]), riga["stop"], riga["target"], riga["durata"])
+    return esegui(d, ingresso(d, riga["idea"]), riga["stop"], riga["target"], riga["durata"], pessimista=pessimista,
+                  costo_uscita=costo_uscita)
 
 
 def pubblicati(cache: Path) -> dict:
@@ -1170,11 +1171,13 @@ def controlli(passate: pd.DataFrame, cache: Path, cartella_h1: Path | None) -> p
     return out
 
 
-def storia_lunga(riga: pd.Series, cache: Path, dh: Dati) -> dict:
+def storia_lunga(riga: pd.Series, cache: Path, dh: Dati, pessimista: bool = False,
+                 costo_uscita: bool = False) -> dict:
     """Le operazioni di una variante dal primo anno delle barre da 1 ora: barre da 1 ora fino al 2020, da 1 minuto
     dopo."""
-    a = esegui(dh, ingresso(dh, riga["idea"]), riga["stop"], riga["target"], riga["durata"])
-    b = operazioni_di(riga, cache)
+    a = esegui(dh, ingresso(dh, riga["idea"]), riga["stop"], riga["target"], riga["durata"], pessimista=pessimista,
+               costo_uscita=costo_uscita)
+    b = operazioni_di(riga, cache, pessimista, costo_uscita)
     ka = a["anno"] <= FINE_PASSATO
     return {k: np.concatenate([a[k][ka], b[k]]) for k in b}
 

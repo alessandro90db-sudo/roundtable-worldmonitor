@@ -425,10 +425,12 @@ def gestione(op: dict, nome: str, livelli: tuple = fb.RISCHI) -> dict:
 
 # ----------------------------------------------------------------------------- analisi e rapporto
 
-def operazioni_di(r: pd.Series, d_h1: Path, cache: Path, storici: bool = False) -> dict:
+def operazioni_di(r: pd.Series, d_h1: Path, cache: Path, storici: bool = False, pessimista: bool = False,
+                  costo_uscita: bool = False) -> dict:
     d, spec = carica(r["simbolo"], d_h1, cache)
     spost = spostamento(d, r["simbolo"], spec) if storici else None
-    return esegui(d, spec, piano(d), direzione(r["idea"], segnali(d), d), r["tenuta"], r["stop"], r["target"], spost)
+    return esegui(d, spec, piano(d), direzione(r["idea"], segnali(d), d), r["tenuta"], r["stop"], r["target"], spost,
+                  pessimista, costo_uscita)
 
 
 # ----------------------------------------------------------------------------- controlli (punto E)
