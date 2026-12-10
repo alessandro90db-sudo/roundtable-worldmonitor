@@ -170,6 +170,22 @@ def _anni(c: pd.Series, fine: pd.Timestamp) -> tuple[float, float]:
     return ((pd.Timestamp(lg.FINE_DEV) - c.index[0]).days / 365.25, (fine - pd.Timestamp(lg.INIZIO_TEST)).days / 365.25)
 
 
+def _con_prezzo(m: lg.Mondo, nome: str) -> np.ndarray:
+    mk = next(x for x in lg.scegli(m) if x.nome == nome)
+    ok = np.zeros(len(m.cal), bool)
+    for s, _ in lg.pezzi_di(mk, False):
+        ok |= np.isfinite(s.esec)
+    return ok
+
+
+def _giorni_con_prezzo(m: lg.Mondo, nome: str) -> int:
+    return int(_con_prezzo(m, nome).sum())
+
+
+def _primo_prezzo(m: lg.Mondo, nome: str) -> pd.Timestamp:
+    return m.cal[np.flatnonzero(_con_prezzo(m, nome))[0]]
+
+
 def _per_periodo(df: pd.DataFrame, anni: tuple[float, float]) -> tuple[float, float]:
     return (df.loc[:lg.FINE_DEV].to_numpy().sum() / max(anni[0], 1e-9),
             df.loc[lg.INIZIO_TEST:].to_numpy().sum() / max(anni[1], 1e-9))
@@ -268,6 +284,12 @@ def report(res: dict) -> str:
                  f"{_p(100 * (lato > 0).mean(), 0, False)} | {_p(100 * (lato < 0).mean(), 0, False)} |")
     if res["fuori"]:
         L.append(f"\nFuori: {', '.join(res['fuori'])} (manca il tasso del passato di una delle due valute).")
+    mai = [nm for nm in ca["mercati"] if not ca["lato"][nm].to_numpy().any()]
+    if mai:
+        L.append("\nMai in posizione: " + "; ".join(
+            f"{nm} (il broker ha i prezzi di soli {_giorni_con_prezzo(res['mondo'], nm)} giorni, dal "
+            f"{_d(_primo_prezzo(res['mondo'], nm))})" for nm in mai)
+                 + ": non arriva ai 250 giorni di storia che servono per entrare.")
 
     L.append("\n## Soldi del carry\n")
     L.append(f"In media in un anno (conto da {_n(lg.CONTO_IDEALE)} $, lotti ideali):\n")
