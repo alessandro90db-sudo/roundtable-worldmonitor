@@ -140,3 +140,36 @@ def test_leggi_info_keeps_the_latest_run_per_symbol(tmp_path):
     assert dict(sim["broker"]) == {"XAUUSD": "XAUUSD.r", "USOIL": "USOUSD"}
     assert sim.loc["USOIL", "barre"] == 70 and np.isnan(sim.loc["XAUUSD", "commissioni"])
     assert out["spread_tick"]["media"].tolist() == [25.5]
+
+
+# ----------------------------------------------------------------------------- secondi (EsportaSecondi.mq5)
+
+S0 = int(pd.Timestamp("2026-11-30 11:04:12").value // 1_000_000_000)   # secondi dal 1970 (ora del server)
+
+
+def test_barre_da_1_secondo_in_s1z_un_giorno_per_blocco(tmp_path):
+    sec = [S0, S0 + 1, S0 + 4]
+    giorno1 = mt5data.codifica("XAUUSD", 20261130, "XAUUSD", 0.01, 2, np.array(sec),
+                               np.array([365743, 365740, 365700]), np.array([365746, 365741, 365705]),
+                               np.array([365736, 365720, 365690]), np.array([365740, 365725, 365691]),
+                               np.array([16, 16, 20]), periodo="S1")
+    assert giorno1.decode().splitlines()[0] == ("# XAUUSD 20261130 broker=XAUUSD point=0.01 digits=2 ora=server "
+                                                "periodo=S1 formato=dt,o,h,l,c,s versione=2")
+    assert giorno1.decode().splitlines()[2:] == [",,1,20,-15,", "2,-25,5,10,-9,4"]   # secondo dopo; 3 secondi vuoti
+    d2 = S0 + 86_400
+    giorno2 = mt5data.codifica("XAUUSD", 20261201, "XAUUSD", 0.01, 2, np.array([d2]), np.array([366000]),
+                               np.array([366010]), np.array([365990]), np.array([366005]), np.array([18]),
+                               periodo="S1")
+    with open(tmp_path / "XAUUSD.s1z", "wb") as f:
+        z = _deflate_grezzo(giorno1)
+        f.write(f"Z 20261130 {len(giorno1)} {len(z)}\n".encode() + z)
+        f.write(f"P 20261201 {len(giorno2)} {len(giorno2)}\n".encode() + giorno2)
+    s = mt5data.leggi_simbolo(tmp_path, "XAUUSD", "S1")
+    assert s.periodo == "S1" and len(s.barre) == 4
+    assert list(s.barre.index) == [pd.Timestamp("2026-11-30 11:04:12"), pd.Timestamp("2026-11-30 11:04:13"),
+                                   pd.Timestamp("2026-11-30 11:04:16"), pd.Timestamp("2026-12-01 11:04:12")]
+    p = s.prezzi()
+    assert p["high"].iloc[0] == 3657.46 and p["close"].iloc[2] == 3656.91 and p["spread_px"].iloc[3] == 0.18
+    assert mt5data.simboli_salvati(tmp_path, "S1") == ["XAUUSD"]
+    with pytest.raises(FileNotFoundError):
+        mt5data.leggi_simbolo(tmp_path, "XAUUSD", "M1")   # i secondi non si leggono come barre da 1 minuto

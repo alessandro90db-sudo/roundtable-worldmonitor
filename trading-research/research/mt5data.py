@@ -12,6 +12,10 @@ Il testo di un anno ha una riga di commento (``# SIMBOLO ANNO broker=... point=.
 periodo=...``) e poi una riga per ogni barra, ``dt,o,h,l,c,s`` (vedi :func:`codifica`). I file della
 versione 1 dello script non hanno ``periodo``: sono barre da 1 minuto.
 
+Lo script mt5/EsportaSecondi.mq5 salva barre da 1 secondo fatte dai tick (bid; spread dell'ultimo tick)
+in ``<SIMBOLO>.s1z``, con lo stesso formato ma un blocco per giorno: al posto dell'anno c'è il giorno
+(AAAAMMGG), ``periodo=S1`` e ``dt`` è in secondi.
+
 Le caratteristiche dei simboli (costi, sessioni, spread dei tick, nomi del broker) sono nei file
 ``info_AAAAMMGG_HHMM.txt`` (uno per ogni volta che lo script è stato avviato).
 
@@ -30,7 +34,7 @@ import pandas as pd
 
 COLONNE = ("dt", "o", "h", "l", "c", "s")
 VERSIONE = "2"
-PERIODI = {"M1": ".m1z", "H1": ".h1z", "D1": ".d1z"}
+PERIODI = {"S1": ".s1z", "M1": ".m1z", "H1": ".h1z", "D1": ".d1z"}
 
 
 # ----------------------------------------------------------------------------- formato del testo
@@ -92,11 +96,12 @@ def decodifica(testo: bytes) -> tuple[dict, pd.DataFrame]:
     info = testata(testo)
     df = pd.read_csv(io.BytesIO(testo), comment="#", header=None, names=list(COLONNE), dtype="float64")
     v = {k: df[k].fillna(0).to_numpy(np.int64) for k in COLONNE}
-    minuti = np.cumsum(v["dt"] + 1) - 1
+    unita = np.cumsum(v["dt"] + 1) - 1          # minuti dal 1970 (secondi per le barre S1)
     c = np.cumsum(v["o"] + v["c"])
     o = c - v["c"]
+    secondi = unita if info["periodo"] == "S1" else unita * 60
     barre = pd.DataFrame({"o": o, "h": o + v["h"], "l": o - v["l"], "c": c, "spread": np.cumsum(v["s"])},
-                         index=pd.DatetimeIndex(pd.to_datetime(minuti * 60, unit="s"), name="time"))
+                         index=pd.DatetimeIndex(pd.to_datetime(secondi, unit="s"), name="time"))
     return info, barre
 
 
