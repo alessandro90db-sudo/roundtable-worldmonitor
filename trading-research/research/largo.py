@@ -95,6 +95,26 @@ REGOLE FISSATE PRIMA DI AVERE I DATI (9/12/2026, prima dell'esportazione)
      2008-2017. Si riporta anche lo Sharpe "sgonfiato" (DSR) per 12 prove (4 portafogli × 3 rischi);
    - il CFD sui futures "conviene" se l'EA guadagna più di "indici a pronti" in entrambi i periodi.
 
+MODIFICHE DEL 10/12/2026, PRIMA DI GUARDARE I RISULTATI (visto solo come sono fatti i dati arrivati)
+
+a. Fino al 20/11/2018 quasi tutti i CFD (non le valute) hanno una sola barra al giorno (alle 00:00, con l'apertura
+   e la chiusura del giorno). In quei giorni il prezzo d'esecuzione è l'apertura del giorno (punto 5: ultima barra
+   del giorno). Il filtro delle barre sbagliate misura la variazione tipica a parte per le barre sole nel loro
+   giorno: con una misura unica, presa quasi tutta dalle barre da 1 ora, toglieva normali rimbalzi tra due giorni.
+b. Il riconoscimento dei cambi di contratto (punto 3) non regge su questi dati. Sulle barre giornaliere trova 14-20
+   cambi l'anno sull'S&P 500 (veri: 4); anche sulle barre da 1 ora ne trova 2-3 volte troppi su FTSE 100, Euro
+   Stoxx 50, ASX 200 e Nikkei (probabilmente i giorni di stacco dei dividendi) e sul petrolio da 9 a 23 l'anno
+   (veri: 12). Togliere salti sbagliati falserebbe il risultato. Quindi il punto 3 non si usa più e:
+   - indici: il CFD sui futures si simula con il prezzo del CFD a pronti (che non ha salti) e il costo dei futures:
+     chi compra paga il tasso d'interesse della valuta più 0,5 punti l'anno e incassa i dividendi; chi vende
+     incassa il tasso meno 0,5 punti e paga i dividendi (i 0,5 punti sono una stima prudente del costo in più dei
+     futures). Spread: quello del CFD sui futures a ogni operazione, più uno spread intero a ogni scadenza (4
+     l'anno; 12 per CAC 40, Hang Seng e China A50), contato giorno per giorno. Vale dal primo giorno in cui il
+     broker ha il CFD sui futures; prima, il CFD a pronti con i suoi swap (punto 2);
+   - petrolio: fuori, perché il suo costo dipende dalla curva dei futures, che nel passato non si conosce.
+c. L'esportazione ha saltato il CFD a pronti del Nasdaq 100 e quello di Singapore (un errore dello script con i
+   nomi di 6 lettere senza cifre, presi per coppie di valute): Nasdaq 100 e Singapore restano fuori.
+
     MT5_H1=/percorso/dei/file python -m research.largo
 """
 from __future__ import annotations
@@ -102,7 +122,7 @@ from __future__ import annotations
 import math
 import os
 import pickle
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -119,7 +139,7 @@ RESULTS = RADICE / "results"
 MIN_GIORNO = 1440
 
 CLASSI = ("indici", "energia", "metalli", "valute")      # portafoglio principale
-SOLO_RIFERIMENTO = ("energia",)                         # il CFD a pronti serve solo per i cambi di contratto
+ESCLUSE = ("energia",)                                  # fuori: il costo dipende dalla curva dei futures (modifica b)
 FINE_DEV = "2017-12-31"
 INIZIO_TEST = "2018-01-01"
 CONTI = (10_000.0, 25_000.0, 50_000.0, 100_000.0)
@@ -142,6 +162,9 @@ ORA_GIORNI = 250
 SPIKE_SIGMA = 15.0
 SPIKE_RITORNO = 0.7
 FINITO_GIORNI = 30           # dati finiti prima: il mercato esce (punto 4)
+# CFD sui futures degli indici simulati dal CFD a pronti (modifica b)
+FUTURES_RICARICO = 0.005     # in più sul tasso per chi compra, in meno per chi vende
+SCADENZE = {"CAC 40": 12, "Hang Seng": 12, "China A50": 12}      # gli altri indici: 4 scadenze l'anno
 # fondi sui titoli di stato (punto 8)
 COMMISSIONE_FONDI = 0.001
 HKD_PER_USD = 7.80
@@ -181,6 +204,7 @@ class Strumento:
     dividendo: float = 0.0          # frazione annua (indici a pronti)
     cedola: bool = False            # fondi sui titoli di stato: cedola = rendimento a 20 anni
     commissione: float = 0.0        # frazione del nozionale per lato
+    scadenze: float = 0.0           # CFD sui futures simulato: scadenze l'anno (uno spread intero ciascuna)
     inizio: pd.Timestamp | None = None
     # serie giornaliere sul calendario comune
     chiusura: np.ndarray = field(default=None, repr=False)
@@ -229,22 +253,31 @@ def sigma_tipica(x: np.ndarray) -> float:
     return float(1.4826 * np.median(np.abs(x - np.median(x))))
 
 
-def togli_barre_sbagliate(o: np.ndarray, c: np.ndarray) -> np.ndarray:
-    """Maschera delle barre buone: via chiusure e aperture fuori posto che tornano subito indietro."""
+def togli_barre_sbagliate(o: np.ndarray, c: np.ndarray, t: np.ndarray | None = None) -> np.ndarray:
+    """Maschera delle barre buone: via chiusure e aperture fuori posto che tornano subito indietro.
+
+    t (minuti dal 1970): se c'è, la variazione tipica si misura a parte per le barre sole nel loro giorno (modifica a).
+    """
     ok = np.ones(c.size, bool)
     if c.size < 3:
         return ok
     lc, lo = np.log(c), np.log(o)
     r = np.diff(lc)                                   # r[k]: chiusura k+1 rispetto alla chiusura k
-    sig = sigma_tipica(r)
-    if not sig > 0:
-        return ok
-    lim = SPIKE_SIGMA * sig
-    for k in np.flatnonzero(np.abs(r[:-1]) > lim):
-        if r[k + 1] * r[k] < 0 and abs(r[k + 1]) >= SPIKE_RITORNO * abs(r[k]):
-            ok[k + 1] = False
     g = lo[1:] - lc[:-1]                              # apertura k+1 rispetto alla chiusura k
     v = lc[1:] - lo[1:]                               # dentro la barra k+1
+    tipo = np.zeros(r.size, bool)
+    if t is not None:
+        _, inv, cnt = np.unique(t // MIN_GIORNO, return_inverse=True, return_counts=True)
+        tipo = (cnt[inv] == 1)[1:]                    # la barra k+1 è sola nel suo giorno
+    lim = np.full(r.size, np.inf)
+    for x in (False, True):
+        m = tipo == x
+        sig = sigma_tipica(r[m]) if m.any() else float("nan")
+        if sig > 0:
+            lim[m] = SPIKE_SIGMA * sig
+    for k in np.flatnonzero(np.abs(r[:-1]) > lim[:-1]):
+        if r[k + 1] * r[k] < 0 and abs(r[k + 1]) >= SPIKE_RITORNO * abs(r[k]):
+            ok[k + 1] = False
     for k in np.flatnonzero(np.abs(g) > lim):
         if v[k] * g[k] < 0 and abs(v[k]) >= SPIKE_RITORNO * abs(g[k]):
             ok[k + 1] = False
@@ -351,6 +384,16 @@ def cambi_contratto(tf: np.ndarray, cf: np.ndarray, tr: np.ndarray, cr: np.ndarr
     return pd.DataFrame(righe, columns=["t", "D", "salto"]) if righe else vuoto
 
 
+def _barre_per(b: tuple, solo_orarie: bool) -> tuple[np.ndarray, np.ndarray]:
+    """Ore e chiusure di uno strumento: tutte, o solo quelle dei giorni con più di una barra."""
+    t, _, c = b
+    if solo_orarie:
+        _, inv, cnt = np.unique(t // MIN_GIORNO, return_inverse=True, return_counts=True)
+        m = cnt[inv] > 1
+        t, c = t[m], c[m]
+    return t, c
+
+
 def anni_comuni(tf: np.ndarray, tr: np.ndarray) -> float:
     comuni = np.intersect1d(tf, tr, assume_unique=True)
     return (comuni[-1] - comuni[0]) / (365.25 * MIN_GIORNO) if comuni.size > 1 else 0.0
@@ -415,7 +458,7 @@ def spostamento(classe: str, futuro: bool, valuta: str, base: str, tassi: pd.Dat
                 mesi: pd.PeriodIndex, oggi: pd.Period) -> np.ndarray:
     """Di quanto cambia lo swap dei long (frazione annua) rispetto a oggi, mese per mese (quello degli short: −)."""
     zero = np.zeros(len(mesi))
-    if futuro or classe in SOLO_RIFERIMENTO:
+    if futuro or classe in ESCLUSE:
         return zero
     t = tassi.reindex(pd.period_range(min(tassi.index[0], mesi[0], oggi), max(tassi.index[-1], mesi[-1], oggi),
                                       freq="M")).ffill().bfill()
@@ -449,6 +492,24 @@ def swap_cumulati(sl: pd.Series, ss: pd.Series, triplo: int, cal: pd.DatetimeInd
         notte = peso * s.reindex(mesi).to_numpy(float) / 365.0
         out.append(np.r_[0.0, np.cumsum(notte)[:-1]][pos])
     return out[0], out[1]
+
+
+def come_futures(p: Strumento, fu: Strumento, nome: str, tassi: pd.DataFrame, mesi: pd.PeriodIndex,
+                 cal: pd.DatetimeIndex) -> Strumento:
+    """Il CFD sui futures di un indice simulato dal CFD a pronti (modifica b): stessi prezzi; lotti e spread del CFD
+    sui futures; chi compra paga il tasso della valuta + 0,5 punti (e incassa i dividendi), chi vende incassa il
+    tasso − 0,5 punti (e paga i dividendi); uno spread intero a ogni scadenza."""
+    v = VALUTA_TASSO.get(p.valuta, p.valuta)
+    t = tassi.reindex(pd.period_range(min(tassi.index[0], mesi[0]), max(tassi.index[-1], mesi[-1]), freq="M"))
+    t = t.ffill().bfill()
+    r = t[v].reindex(mesi).to_numpy(float) / 100.0 if v in t.columns else np.zeros(len(mesi))
+    sl, ss = pd.Series(-(r + FUTURES_RICARICO), index=mesi), pd.Series(r - FUTURES_RICARICO, index=mesi)
+    cum = swap_cumulati(sl, ss, 5, cal)
+    return replace(p, file=fu.file, futuro=True, contratto=fu.contratto, lotto_min=fu.lotto_min,
+                   lotto_passo=fu.lotto_passo, spread=fu.spread * fu.point / p.point, swap_long=float(sl.iloc[-1]),
+                   swap_short=float(ss.iloc[-1]), swap_triplo=5, commissione=fu.commissione,
+                   scadenze=float(SCADENZE.get(nome, 4)), swap_cum={"spostati": cum, "oggi": cum},
+                   roll_t=np.zeros(0, np.int64), roll_d=np.zeros(0))
 
 
 def cambi_usd(coppie: dict, n: int) -> dict:
@@ -517,7 +578,7 @@ def prepara(d: Path | None = None, cache: Path | None = None) -> Mondo:
         b = b[lun_ven & (b["o"] > 0) & (b["c"] > 0)]
         t = b.index.values.astype("datetime64[m]").astype(np.int64)
         o, c = b["o"].to_numpy(float) * se.point, b["c"].to_numpy(float) * se.point
-        ok = togli_barre_sbagliate(o, c)
+        ok = togli_barre_sbagliate(o, c, t)
         note["strumenti"][f] = {"barre": int(t.size), "tolte": int((~ok).sum())}
         if ok.sum() > 0:
             barre[f] = (t[ok], o[ok], c[ok])
@@ -599,35 +660,30 @@ def prepara(d: Path | None = None, cache: Path | None = None) -> Mondo:
     for _, u in uni.iterrows():
         nome, classe = u["mercato"], u["classe"]
         p, fu = strumenti.get(u["pronti"]), strumenti.get(u["futuro"])
-        usa_pronti = p if p is not None and classe not in SOLO_RIFERIMENTO else None
         nota: dict = {"classe": classe}
+        if p is not None and fu is not None:              # il controllo che ha fatto cadere il punto 3 (modifica b)
+            nota["scadenze_vere"] = 12.0 if classe in ESCLUSE else float(SCADENZE.get(nome, 4))
+            for k, solo_orarie in (("cambi_tutti", False), ("cambi_orari", True)):
+                (tf, cf), (tr, cr) = _barre_per(barre[fu.file], solo_orarie), _barre_per(barre[p.file], solo_orarie)
+                durata = anni_comuni(tf, tr)
+                nota[k] = len(cambi_contratto(tf, cf, tr, cr)) / durata if durata > 0 else float("nan")
         pezzi = []
-        if fu is not None and p is not None:
-            tf, _, cf = barre[fu.file]
-            tr, _, cr = barre[p.file]
-            rl = cambi_contratto(tf, cf, tr, cr)
-            durata = anni_comuni(tf, tr)
-            per_anno = len(rl) / durata if durata > 0 else 0.0
-            entrambi = np.flatnonzero(np.isfinite(p.chiusura) & np.isfinite(fu.chiusura))
-            valido = ROLL_ANNO[0] <= per_anno <= ROLL_ANNO[1] and entrambi.size > 0
-            nota.update(cambi=rl, cambi_anno=per_anno, futures_valido=valido)
-            if valido:
-                fu.roll_t, fu.roll_d = rl["t"].to_numpy(np.int64), rl["D"].to_numpy(float)
-                da_f = cal[entrambi[0]]
-                if usa_pronti is not None and usa_pronti.inizio < da_f:
-                    pezzi.append((usa_pronti, usa_pronti.inizio))
-                pezzi.append((fu, da_f))
-            elif usa_pronti is not None:
-                pezzi.append((usa_pronti, usa_pronti.inizio))
-        elif usa_pronti is not None:
-            pezzi.append((usa_pronti, usa_pronti.inizio))
-        if not pezzi:
-            nota["escluso"] = ("mancano i dati" if p is None and fu is None else
-                               "cambi di contratto non riconosciuti" if fu is not None and p is not None else
-                               "manca il prezzo a pronti di confronto" if fu is not None else
-                               "manca il CFD sui futures")
+        if p is None and fu is None:
+            nota["escluso"] = "mancano i dati"
+        elif classe in ESCLUSE:
+            nota["escluso"] = "il costo di tenerlo dipende dalla curva dei futures, che nel passato non si conosce"
+        elif p is None:
+            nota["escluso"] = "manca il CFD a pronti"
+        elif fu is not None and classe == "indici":
+            da_f = max(fu.inizio, p.inizio)
+            if da_f > p.inizio:
+                pezzi.append((p, p.inizio))
+            pezzi.append((come_futures(p, fu, nome, tassi, mesi, cal), da_f))
+            nota["futures_da"] = da_f
         else:
-            mercati.append(Mercato(nome, classe, pezzi, usa_pronti, bool(u["u1"])))
+            pezzi.append((p, p.inizio))
+        if pezzi:
+            mercati.append(Mercato(nome, classe, pezzi, p, bool(u["u1"])))
         note[nome] = nota
     ust = tassi["UST20"].reindex(pd.period_range(min(tassi.index[0], mesi[0]), max(tassi.index[-1], mesi[-1]),
                                                  freq="M")).ffill().bfill()
@@ -672,7 +728,7 @@ def simula(m: Mondo, mercati: list[Mercato], p: Params = Params(), conto: float 
             attivo[cal >= da, i] = len(strum)
             strum.append(s)
     zero = np.zeros(n_g)
-    cum = [s.swap_cum["spostati" if sposta else "oggi"] if swap and not s.futuro else (zero, zero) for s in strum]
+    cum = [s.swap_cum["spostati" if sposta else "oggi"] if swap else (zero, zero) for s in strum]
     fx = [m.fx[s.valuta] for s in strum]
     costo_lato = [0.5 * s.spread * s.point * costo_x for s in strum]
 
@@ -708,7 +764,7 @@ def simula(m: Mondo, mercati: list[Mercato], p: Params = Params(), conto: float 
                 dv += math.copysign(s.dividendo, lots[i]) * giorni / 365.0 * nozionale
             if s.cedola:
                 dv += math.copysign(m.ust20[g0], lots[i]) * giorni / 365.0 * nozionale
-            rc = -nr * abs(lots[i]) * s.contratto * s.spread * s.point * f * costo_x
+            rc = -(nr + s.scadenze * giorni / 365.0) * abs(lots[i]) * s.contratto * s.spread * s.point * f * costo_x
             parti["prezzo"][t, i] += v
             parti["swap"][t, i] += sw
             parti["dividendi"][t, i] += dv
@@ -791,7 +847,7 @@ def prova(m: Mondo, mercati: list[Mercato], nome: str, **kw) -> dict:
 PROVE = (
     ("ea", "EA, {n} mercati, rischio 8%", {}, {}),
     ("pronti", "Indici solo con il CFD a pronti", {}, {"solo_pronti": True}),
-    ("sedici", "I 16 mercati di prima", {"solo_u1": True}, {}),
+    ("sedici", "I mercati dello studio di prima ({k})", {"solo_u1": True}, {}),
     ("titoli", "EA + titoli di stato", {"classi": CLASSI + ("titoli",)}, {}),
     ("r4", "EA, rischio 4%", {}, {"p": Params(target_vol=0.04)}),
     ("r12", "EA, rischio 12%", {}, {"p": Params(target_vol=0.12)}),
@@ -804,7 +860,8 @@ PROVE = (
 def analyse(m: Mondo) -> dict:
     ideali = {"lotti_veri": False, "conto": CONTO_IDEALE}
     ea = scegli(m)
-    b = {k: prova(m, scegli(m, **sel), nome.format(n=len(ea)), **ideali, **kw) for k, nome, sel, kw in PROVE}
+    k16 = len(scegli(m, solo_u1=True))
+    b = {k: prova(m, scegli(m, **sel), nome.format(n=len(ea), k=k16), **ideali, **kw) for k, nome, sel, kw in PROVE}
     conti = {c: prova(m, ea, f"Lotti veri, conto da {_n(c)} $", conto=c) for c in CONTI}
     rif = b["ea"]["test"]["annuo_pct"]
     giudizio = {
@@ -824,17 +881,16 @@ def _tab_mercati(res: dict) -> list[str]:
     curva = ea["curva"]
     anni_dev = max((pd.Timestamp(FINE_DEV) - curva.index[0]).days / 365.25, 1e-9)
     anni_test = max((curva.index[-1] - pd.Timestamp(INIZIO_TEST)).days / 365.25, 1e-9)
-    righe = ["| Mercato | Dati da | CFD sui futures | Cambi di contratto l'anno | Ora (server) | "
+    righe = ["| Mercato | Dati da | Come i futures | Scadenze l'anno | Ora (server) | "
              "Fino al 2017, $ l'anno | Dal 2018, $ l'anno |", "|---|---|---|---:|---:|---:|---:|"]
     for mk in scegli(m, CLASSI + ("titoli",)):
         r = ea if mk.nome in ea["mercati"] else ti
         cd, ct = r["contrib"][mk.nome].loc[:FINE_DEV].sum(), r["contrib"][mk.nome].loc[INIZIO_TEST:].sum()
-        nota = m.note.get(mk.nome, {})
-        da_f = next((da for s, da in mk.pezzi if s.futuro), None)
-        ore = " / ".join(str(s.ora) for s, _ in mk.pezzi)
+        fut = next(((s, da) for s, da in mk.pezzi if s.futuro), None)
+        ore = " / ".join(dict.fromkeys(str(s.ora) for s, _ in mk.pezzi))
         nome = mk.nome + (" (solo nella prova con i titoli)" if r is ti else "")
-        righe.append(f"| {nome} | {_d(mk.pezzi[0][1])} | {('dal ' + _d(da_f)) if da_f is not None else 'no'} | "
-                     f"{_n(nota['cambi_anno'], 1) if da_f is not None else '–'} | {ore} | "
+        righe.append(f"| {nome} | {_d(mk.pezzi[0][1])} | {('dal ' + _d(fut[1])) if fut else 'no'} | "
+                     f"{_n(fut[0].scadenze) if fut else '–'} | {ore} | "
                      f"{_n(cd / anni_dev, 0, True)} | {_n(ct / anni_test, 0, True)} |")
     return righe
 
@@ -846,10 +902,12 @@ def report(res: dict) -> str:
     x10 = 10_000 * ea["curva"].iloc[-1] / ea["curva"].iloc[0]
     v10 = conti[10_000.0]["curva"].iloc[-1]
     L = [f"# L'EA TrendPortfolio su {len(ea['mercati'])} mercati, dal {inizio.year} a oggi, con i costi veri\n"]
-    L.append(f"Dati veri del broker: barre da 1 ora dal 2007 al {_d(fine)}, salvate in MT5 con lo script "
+    L.append(f"Dati veri del broker: barre da 1 ora dal 2007 al {_d(fine)} (per quasi tutti i CFD, non le "
+             "valute, una sola barra al giorno fino al 20/11/2018), salvate in MT5 con lo script "
              "`mt5/EsportaDati.mq5`. Costi veri di oggi: spread dei tick all'ora delle operazioni, swap (spostati "
-             "con i tassi del passato), dividendi degli indici, spread a ogni cambio di contratto dei CFD sui "
-             "futures. Regole fissate prima di avere i dati: inizio di `research/largo.py`. Conto in dollari.\n")
+             "con i tassi del passato), dividendi degli indici; per gli indici il CFD sui futures è simulato (costo "
+             "dei futures e uno spread a ogni scadenza). Regole fissate prima di avere i dati, con tre modifiche "
+             "decise prima di guardare i risultati: inizio di `research/largo.py`. Conto in dollari.\n")
     L.append("## In breve\n")
     L.append(f"- **L'EA {'funziona' if g['funziona'] else 'non funziona'} secondo la regola decisa prima.** Rischio "
              f"8%, lotti ideali: {_p(ea['dev']['annuo_pct'])} l'anno dal {inizio.year} al 2017 e "
@@ -909,6 +967,16 @@ def report(res: dict) -> str:
     esclusi = [(k, v["escluso"]) for k, v in m.note.items() if isinstance(v, dict) and "escluso" in v]
     if esclusi:
         L.append("\nFuori: " + "; ".join(f"{k} ({v})" for k, v in esclusi) + ".")
+    controllo = [(k, v) for k, v in m.note.items() if isinstance(v, dict) and "scadenze_vere" in v]
+    if controllo:
+        L.append("\n## Perché i CFD sui futures sono simulati\n")
+        L.append("I cambi di contratto riconosciuti con la regola fissata prima (salti del CFD sui futures rispetto a "
+                 "quello a pronti) non tornano con le scadenze vere dei contratti: per questo il loro costo si "
+                 "simula (modifica b).\n")
+        L.append("| Mercato | Scadenze vere l'anno | Cambi trovati l'anno, tutti i dati | Solo barre da 1 ora |")
+        L.append("|---|---:|---:|---:|")
+        for k, v in controllo:
+            L.append(f"| {k} | {_n(v['scadenze_vere'])} | {_n(v['cambi_tutti'], 1)} | {_n(v['cambi_orari'], 1)} |")
     if ea["finiti"]:
         L.append("\nDati finiti prima della fine (posizione chiusa, mercato fuori): "
                  + "; ".join(f"{k} dal {_d(v)}" for k, v in ea["finiti"].items()) + ".")
@@ -918,7 +986,8 @@ def report(res: dict) -> str:
     L.append(f"In media in un anno (conto da {_n(CONTO_IDEALE)} $, lotti ideali):\n")
     L.append("| Voce | $ l'anno |\n|---|---:|")
     for k, nome in (("prezzo", "Movimenti dei prezzi"), ("spread", "Spread delle operazioni"),
-                    ("cambi", "Spread ai cambi di contratto"), ("swap", "Swap"), ("dividendi", "Dividendi")):
+                    ("cambi", "Spread alle scadenze dei futures"), ("swap", "Swap e costo dei futures"),
+                    ("dividendi", "Dividendi")):
         L.append(f"| {nome} | {_n(ea['parti'][k].to_numpy().sum() / anni_tot, 0, True)} |")
     L.append(f"| **Totale** | {_n(ea['contrib'].to_numpy().sum() / anni_tot, 0, True)} |\n")
 
@@ -929,8 +998,10 @@ def report(res: dict) -> str:
     L.append("- Spread e swap sono quelli di oggi (gli swap spostati con i tassi del passato): negli anni vecchi gli "
              "spread erano spesso più larghi. La prova con lo spread doppio mostra quanto conta.")
     L.append("- I dividendi degli indici a pronti sono una media di lungo periodo, non quelli veri di ogni anno.")
-    L.append("- I cambi di contratto sono riconosciuti dai prezzi: dove il salto è piccolo può sfuggire, ma allora "
-             "conta poco.")
+    L.append("- Fino al 20/11/2018 quasi tutti i CFD (non le valute) hanno una sola barra al giorno: in quegli anni "
+             "si opera all'apertura del giorno.")
+    L.append("- Il CFD sui futures degli indici è simulato: prezzi del CFD a pronti, tasso d'interesse + 0,5 punti, "
+             "dividendi medi, uno spread a ogni scadenza. Il costo vero può essere un po' diverso.")
     L.append(f"- L'EA parte il {_d(inizio)}: servono 250 + 60 giorni di storia.")
     return "\n".join(L) + "\n"
 
@@ -952,7 +1023,7 @@ def plot(res: dict, path: Path) -> None:
     ax1 = fig.add_axes((0.065, 0.13, 0.52, 0.69))
     ax2 = fig.add_axes((0.67, 0.13, 0.29, 0.69))
     linee = (("ea", BLU, 2.2, f"EA, {len(b['ea']['mercati'])} mercati"),
-             ("pronti", ARANCIO, 1.4, "Indici solo con il CFD a pronti"), ("sedici", INK, 1.4, "I 16 mercati di prima"))
+             ("pronti", ARANCIO, 1.4, "Indici solo con il CFD a pronti"), ("sedici", INK, 1.4, b["sedici"]["nome"]))
     fine = {}
     for k, col, lw, lab in linee:
         c = 10_000 * b[k]["curva"] / b[k]["curva"].iloc[0]
@@ -998,8 +1069,8 @@ def plot(res: dict, path: Path) -> None:
     ea = b["ea"]
     fig.suptitle(f"L'EA TrendPortfolio sui mercati del broker: {_p(ea['dev']['annuo_pct'])} l'anno fino al 2017, "
                  f"{_p(ea['test']['annuo_pct'])} dal 2018", color=INK, fontsize=12.5, x=0.065, ha="left", y=0.965)
-    fig.text(0.065, 0.05, "Barre da 1 ora del broker. Costi di oggi: spread dei tick all'ora delle operazioni, swap "
-             "spostati con i tassi del passato, dividendi medi degli indici, spread ai cambi di contratto.\n"
+    fig.text(0.065, 0.05, "Prezzi del broker. Costi di oggi: spread dei tick all'ora delle operazioni, swap spostati "
+             "con i tassi del passato, dividendi medi degli indici, costo dei futures degli indici (simulato).\n"
              "Scala dei soldi logaritmica: la stessa distanza in alto è la stessa percentuale.", color=INK2,
              fontsize=8.5, ha="left", va="top")
     fig.savefig(path, dpi=200)

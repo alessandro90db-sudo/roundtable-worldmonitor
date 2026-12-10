@@ -106,6 +106,20 @@ def test_barre_sbagliate():
     assert ok.sum() == 398
 
 
+def test_barre_sbagliate_con_barre_giornaliere_prima():
+    rng = np.random.default_rng(4)
+    giorni = pd.bdate_range("2015-01-01", periods=900)
+    t = np.r_[_minuti(giorni[:600], [0]), _minuti(giorni[600:], range(1, 23))]   # prima una barra al giorno
+    sig = np.where(np.arange(t.size) < 600, 0.01, 0.001)
+    c = 100 * np.exp(np.cumsum(rng.normal(0, sig)))
+    c[300] *= 1.035                                         # rimbalzo normale tra due giorni (3,5 volte il tipico)
+    c[3000] *= 1.035                                        # tra due ore è una barra sbagliata
+    o = np.r_[c[0], c[:-1]]
+    assert not lg.togli_barre_sbagliate(o, c)[300]          # con una misura unica la toglierebbe
+    ok = lg.togli_barre_sbagliate(o, c, t)
+    assert ok[300] and not ok[3000]
+
+
 def test_ora_delle_operazioni():
     st = pd.DataFrame({"ora": range(24), "tick": [10] * 24, "media": [30.0] * 24})
     st.loc[17, "tick"] = 500                               # la più liquida
@@ -296,6 +310,33 @@ def test_dati_che_finiscono_prima_chiudono_la_posizione():
     assert lg.simula(_mondo(cal, mk), mk, lotti_veri=False, conto=100_000.0)["finiti"] == {}
 
 
+def test_indice_come_i_futures():
+    cal = pd.bdate_range("2016-01-04", periods=600)
+    p, e = _prezzi(len(cal), seed=17)
+    a = _strumento("A", cal, p, e, spread=50.0)
+    a.valuta, a.dividendo, a.swap_long, a.swap_short = "HKD", 0.03, -0.075, 0.015
+    fu = lg.Strumento("AF", "A", "indici", True, 1.0, 50.0, "HKD", 0.01, 0.01, ora=9, spread=8.0)
+    mesi = pd.period_range(cal[0], cal[-1], freq="M")
+    tassi = pd.DataFrame({"USD": 2.0}, index=mesi)
+    f = lg.come_futures(a, fu, "Hang Seng", tassi, mesi, cal)
+    assert f.file == "AF" and f.futuro and f.scadenze == 12 and f.contratto == 50.0 and f.lotto_min == 0.01
+    assert f.spread == pytest.approx(800.0)                 # 8 punti da 1 = 800 punti da 0,01
+    assert f.chiusura is a.chiusura and f.dividendo == 0.03 and f.ora == 16
+    assert f.swap_long == pytest.approx(-0.025) and f.swap_short == pytest.approx(0.015)   # tasso USA ± 0,5
+    cl, cs = f.swap_cum["spostati"]
+    k = cal.get_loc(pd.Timestamp("2016-03-07"))            # lunedì
+    assert cl[k + 5] - cl[k] == pytest.approx(-0.025 * 7 / 365)   # ogni giorno della settimana, non solo i feriali
+    assert cs[k + 5] - cs[k] == pytest.approx(0.015 * 7 / 365)
+    # nel conto: le scadenze costano uno spread intero 12 volte l'anno, giorno per giorno
+    mk = lg.Mercato("A", "indici", [(f, cal[0])], pronti=a)
+    m = lg.Mondo(cal, [mk], {"USD": np.ones(len(cal)), "HKD": np.full(len(cal), 1 / 7.8)}, np.zeros(len(cal)))
+    r = lg.simula(m, [mk], lotti_veri=False, conto=100_000.0)
+    assert r["in_pos"]["A"].any() and r["parti"]["cambi"]["A"].sum() < 0
+    assert r["curva"].iloc[-1] - r["curva"].iloc[0] == pytest.approx(_somma_parti(r))
+    senza = lg.simula(m, [mk], lotti_veri=False, conto=100_000.0, costo_x=0.0)
+    assert senza["parti"]["cambi"].to_numpy().sum() == 0
+
+
 def test_swap_dividendi_e_lotti_veri():
     cal = pd.bdate_range("2016-01-04", periods=600)
     p, e = _prezzi(len(cal), seed=11)
@@ -394,19 +435,21 @@ def test_studio_intero_dai_file(cartella_finta, tmp_path):
     m = lg.prepara(cartella_finta, cache=tmp_path / "mondo.pkl")
     assert (tmp_path / "mondo.pkl").exists()
     mk = {x.nome: x for x in m.mercati}
-    assert set(mk) == {"S&P 500", "DAX", "WTI", "EURUSD", "Oro", "Titoli USA"}
-    assert m.note["Rame"]["escluso"] == "manca il prezzo a pronti di confronto"
+    assert set(mk) == {"S&P 500", "DAX", "EURUSD", "Oro", "Titoli USA"}
+    assert m.note["Rame"]["escluso"] == "manca il CFD a pronti"
     assert m.note["Platino"]["escluso"] == "mancano i dati" and "XPTUSD" in m.note["mancanti"]
+    assert "curva dei futures" in m.note["WTI"]["escluso"]
     sp = mk["S&P 500"]
     assert [(s.file, da) for s, da in sp.pezzi] == [("US500", pd.Timestamp("2015-01-01")),
                                                      ("SPFUT", pd.Timestamp("2016-01-04"))]
-    assert 3.5 <= m.note["S&P 500"]["cambi_anno"] <= 4.5    # uno ogni 63 giorni lavorativi
-    assert [s.file for s, _ in mk["WTI"].pezzi] == ["WTIFUT"] and mk["WTI"].pronti is None
-    assert 10 <= m.note["WTI"]["cambi_anno"] <= 13
+    assert 3.5 <= m.note["S&P 500"]["cambi_tutti"] <= 4.5    # uno ogni 63 giorni lavorativi
+    assert m.note["S&P 500"]["scadenze_vere"] == 4 and m.note["WTI"]["scadenze_vere"] == 12
+    assert 10 <= m.note["WTI"]["cambi_orari"] <= 13
     assert all(s.ora == 16 for x in m.mercati for s, _ in x.pezzi)
-    us500 = sp.pezzi[0][0]
+    us500, spf = sp.pezzi[0][0], sp.pezzi[1][0]
     assert us500.dividendo == pytest.approx(0.019) and us500.swap_long == pytest.approx(-0.07 * 365 / 360)
-    assert sp.pezzi[1][0].dividendo == 0.0 and not sp.pezzi[1][0].swap_cum["spostati"][0].any()
+    assert spf.futuro and spf.scadenze == 4 and spf.spread == 40.0 and spf.chiusura is us500.chiusura
+    assert spf.dividendo == pytest.approx(0.019) and spf.swap_cum["spostati"][0][-1] < 0
     assert mk["Titoli USA"].pezzi[0][0].commissione == lg.COMMISSIONE_FONDI
     assert m.fx["EUR"][0] == pytest.approx(1.10, rel=0.05)
     assert lg.prepara(cartella_finta, cache=tmp_path / "mondo.pkl").cal.equals(m.cal)
@@ -416,15 +459,17 @@ def test_studio_intero_dai_file(cartella_finta, tmp_path):
     for r in list(b.values()) + list(res["conti"].values()):
         assert r["curva"].notna().all()
         assert r["curva"].iloc[-1] - r["curva"].iloc[0] == pytest.approx(_somma_parti(r), rel=1e-9, abs=1e-6)
-    assert b["ea"]["mercati"] == ["S&P 500", "DAX", "WTI", "EURUSD", "Oro"]
-    assert b["ea"]["nome"] == "EA, 5 mercati, rischio 8%" and not b["ea"]["finiti"]
-    assert b["sedici"]["mercati"] == ["S&P 500", "DAX", "WTI", "EURUSD"]
+    assert b["ea"]["mercati"] == ["S&P 500", "DAX", "EURUSD", "Oro"]
+    assert b["ea"]["nome"] == "EA, 4 mercati, rischio 8%" and not b["ea"]["finiti"]
+    assert b["sedici"]["mercati"] == ["S&P 500", "DAX", "EURUSD"]
+    assert b["sedici"]["nome"] == "I mercati dello studio di prima (3)"
     assert b["titoli"]["mercati"][-1] == "Titoli USA"
     assert b["ea"]["parti"]["cambi"].to_numpy().sum() < 0 and b["pronti"]["parti"]["cambi"]["S&P 500"].sum() == 0
     assert b["lordo"]["parti"]["spread"].to_numpy().sum() == 0 and b["lordo"]["parti"]["swap"].to_numpy().sum() == 0
     assert set(res["giudizio"]) == {"funziona", "futures_convengono", "conto_minimo"}
     testo = lg.report(res)
-    for pezzo in ("## In breve", "## Tutte le prove", "## Mercato per mercato", "S&P 500", "Rame"):
+    for pezzo in ("## In breve", "## Tutte le prove", "## Mercato per mercato", "S&P 500", "Rame",
+                  "## Perché i CFD sui futures sono simulati"):
         assert pezzo in testo
     lg.plot(res, tmp_path / "largo.png")
     assert (tmp_path / "largo.png").stat().st_size > 10_000
