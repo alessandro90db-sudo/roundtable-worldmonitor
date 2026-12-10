@@ -193,8 +193,8 @@ def direzione(idea: tuple, s: dict, d: fb.Dati) -> np.ndarray:
     elif k == "fine mese":
         g = pd.to_datetime(d.g_giorno * 86400, unit="s")
         mese = (g.year * 12 + g.month).to_numpy()
-        # penultimo giorno di borsa del mese: il giorno dopo è l'ultimo del mese
-        ultimo = np.r_[mese[1:] != mese[:-1], True]
+        # penultimo giorno di borsa del mese: il giorno dopo è l'ultimo del mese (nell'ultimo mese dei dati non si sa)
+        ultimo = np.r_[mese[1:] != mese[:-1], False]
         penultimo = np.r_[ultimo[1:], False] & ~ultimo
         x = np.zeros(n, np.int64)
         x[1:] = np.where(penultimo[1:], 1, 0)
