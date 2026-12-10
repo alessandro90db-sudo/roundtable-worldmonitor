@@ -248,19 +248,27 @@ backtest ed esperimenti su dati reali (oro e cripto, archivio pubblico di Binanc
     - Tenere solo i 7 simboli in guadagno nel 2022-2023 non aiuta: −4,3% nel 2024-2026,
       contro +0,2% di tutti insieme ([grafico](results/simboli.png)).
 
-22. **Studio largo: regole fissate, si aspettano i dati.** L'EA TrendPortfolio, senza
-    cambiare niente, su 42 mercati del broker (17 indici, petrolio WTI e Brent, oro, argento,
-    platino e 20 coppie di valute) con barre da 1 ora dal 2007.
-    - Ogni mercato opera una volta al giorno alla sua ora più economica, con lo spread vero
-      dei tick a quell'ora.
-    - Swap di oggi spostati mese per mese con i tassi d'interesse del passato
-      (`data/tassi.csv`, archivio pubblico FRED); dividendi medi degli indici.
-    - Dove c'è, il CFD che segue i futures: niente swap, solo lo spread a ogni cambio di
-      contratto, che si riconosce dal salto rispetto al CFD a pronti.
-    - Sviluppo fino al 2017, prova dal 2018. L'EA "funziona" se guadagna in tutti e due i
-      periodi e la probabilità che il guadagno 2018-2026 non sia fortuna è almeno il 95%.
-    - Le regole sono all'inizio di [`research/largo.py`](research/largo.py), scritte il
-      9/12/2026 prima di avere i dati.
+22. **Su 38 mercati, con i costi veri, l'EA di tendenza dal 2018 perde.** L'EA TrendPortfolio,
+    senza cambiare niente, su 15 indici, oro, argento, platino e 20 coppie di valute del
+    broker, con barre da 1 ora dal 2007 (per quasi tutti i CFD, non le valute, una sola barra
+    al giorno fino al 20/11/2018). Regole fissate prima di avere i dati, con tre modifiche
+    decise prima di guardare i risultati.
+    - **+2,8% l'anno dal 2008 al 2017, −3,1% l'anno dal 2018 a oggi** (rischio 8%, conto da
+      100.000 $). Probabilità che il guadagno 2018-2026 non sia fortuna: 13% (serve il 95%).
+      Calo massimo 33%.
+    - **Dal 2018 la tendenza dei prezzi non rende quasi più:** prima dei costi +294 $ l'anno su
+      100.000 $ (fino al 2017: +6.300 $). Spread e swap, tolti i dividendi, costano 3.891 $
+      l'anno. Anche senza nessun costo il 2018-2026 fa solo +1,1% l'anno.
+    - Nessuna delle 9 prove supera la regola: né con rischio 4% o 12%, né con i titoli di
+      stato, né con i 14 mercati dello studio di prima (+2,6% e +0,3% l'anno).
+    - Per gli indici il CFD sui futures costa meno di quello a pronti (solo a pronti: +2,4% e
+      −3,6% l'anno). Il suo costo è simulato (tasso + 0,5 punti, dividendi, uno spread a ogni
+      scadenza), perché i cambi di contratto trovati nei dati non tornano con le scadenze vere.
+    - Fuori: petrolio WTI e Brent (il costo di tenerli dipende dalla curva dei futures, che nel
+      passato non si conosce), Nasdaq 100 e Singapore (un errore dello script di esportazione,
+      ora corretto).
+    - Regole all'inizio di [`research/largo.py`](research/largo.py)
+      ([grafico](results/largo.png)).
 
 Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 [`results/trend_carry.md`](results/trend_carry.md),
@@ -282,7 +290,8 @@ Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 [`results/fasce.md`](results/fasce.md),
 [`results/combinata.md`](results/combinata.md),
 [`results/prelievi.md`](results/prelievi.md),
-[`results/simboli.md`](results/simboli.md).
+[`results/simboli.md`](results/simboli.md),
+[`results/largo.md`](results/largo.md).
 
 ![passaggio vs edge](results/propsim_pass_vs_edge.png)
 
@@ -292,18 +301,18 @@ Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 |---|---|
 | `propsim/` | Simulatore Monte Carlo di challenge e conti finanziati, a singoli trade o con i rendimenti giornalieri di una strategia (`portfolio.py`). Gestisce floor statico, trailing di fine giornata o intraday (con MFE dei trade), perdita giornaliera, giorni minimi, consistenza, payout, split, fee, abbonamenti e attivazione. È verificato contro i risultati teorici. |
 | `validation/` | Dice se un backtest prova qualcosa: PSR, **Deflated Sharpe** (corregge per il numero di varianti provate), track record minimo, PBO/CSCV, bootstrap a blocchi e drawdown Monte Carlo. Include un lettore di CSV e degli export "Deals/Affari" di MT5. `oos_monitor` traccia le rette PROMUOVI/FERMA del test sequenziale (SPRT) per il periodo dopo il sigillo. |
-| `research/` | Esperimenti sull'oro (ingressi casuali, regimi, progressione dei lotti, ipotesi intraday), trend following giornaliero, straddle sulle notizie, target piccolo tick per tick (`small_tp.py`), modi per controbilanciare le operazioni mai chiuse (`recovery.py`), regole di ingresso per il target piccolo (`ingressi.py`), il trend come allarme per il target piccolo (`allerta.py`), le correzioni passo per passo del target piccolo (`correzioni.py`), il blocco giornaliero sul target piccolo (`blocco.py`), la copertura con lotto doppio delle operazioni in perdita (`copertura.py`), la pausa oraria sul target piccolo (`fasce.py`), piccole senza stop e trend sullo stesso conto con lotti che crescono (`combinata.py`), i prelievi ogni mese sulle stesse prove (`prelievi.py`), il target piccolo e il trend sui 16 simboli del broker con spread e swap veri (`simboli.py`), l'EA su 42 mercati con barre da 1 ora dal 2007 e regole fissate prima dei dati (`largo.py`), la versione Python di riferimento della logica dell'EA (`trend_portfolio.py`) e il lettore dei file salvati in MT5 dallo script di esportazione (`mt5data.py`). |
+| `research/` | Esperimenti sull'oro (ingressi casuali, regimi, progressione dei lotti, ipotesi intraday), trend following giornaliero, straddle sulle notizie, target piccolo tick per tick (`small_tp.py`), modi per controbilanciare le operazioni mai chiuse (`recovery.py`), regole di ingresso per il target piccolo (`ingressi.py`), il trend come allarme per il target piccolo (`allerta.py`), le correzioni passo per passo del target piccolo (`correzioni.py`), il blocco giornaliero sul target piccolo (`blocco.py`), la copertura con lotto doppio delle operazioni in perdita (`copertura.py`), la pausa oraria sul target piccolo (`fasce.py`), piccole senza stop e trend sullo stesso conto con lotti che crescono (`combinata.py`), i prelievi ogni mese sulle stesse prove (`prelievi.py`), il target piccolo e il trend sui 16 simboli del broker con spread e swap veri (`simboli.py`), l'EA su 38 mercati con barre da 1 ora dal 2007 e regole fissate prima dei dati (`largo.py`), la versione Python di riferimento della logica dell'EA (`trend_portfolio.py`) e il lettore dei file salvati in MT5 dallo script di esportazione (`mt5data.py`). |
 | `mt5/` | **EA per MetaTrader 5** `TrendPortfolio_PropGuard.mq5`: portafoglio trend following multi-strumento con volatilità obiettivo e protezione delle regole prop. Guida in italiano in [`mt5/LEGGIMI.md`](mt5/LEGGIMI.md). C'è anche `TargetPiccolo_Ritracciamento.mq5` (target piccolo con chiusura delle perdenti sul rimbalzo, solo per prove in demo; guida in [`mt5/LEGGIMI_TargetPiccolo.md`](mt5/LEGGIMI_TargetPiccolo.md)) e lo script `EsportaDati.mq5`, che salva i prezzi (barre da 1 minuto, 1 ora o 1 giorno) e i costi veri dei simboli scritti in un elenco; la prima esportazione (16 simboli, barre da 1 minuto) è usata nel punto 21, la seconda (barre da 1 ora dal 2007) servirà al punto 22 (guida in [`mt5/LEGGIMI_EsportaDati.md`](mt5/LEGGIMI_EsportaDati.md)). In `mt5/tools/` ci sono il controllo di sintassi con g++, due mini-simulatori che eseguono la logica degli EA e la confrontano con Python, e un finto terminale che controlla i file scritti dallo script di esportazione. |
 | `data/` | Downloader dell'archivio pubblico Binance (`data.binance.vision`): candele, funding e tick (scambi aggregati). `fred.py` scarica i tassi d'interesse storici dall'archivio pubblico FRED e scrive `tassi.csv`, l'unico file di dati nel repository (serve al punto 22). Gli altri dati scaricati non vengono versionati. |
 | `results/` | Tabelle e grafici generati. |
-| `tests/` | 149 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); gli EA hanno la stessa logica della versione Python (quello del target piccolo operazione per operazione) e le protezioni funzionano. |
+| `tests/` | 151 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); gli EA hanno la stessa logica della versione Python (quello del target piccolo operazione per operazione) e le protezioni funzionano. |
 
 ## Uso
 
 ```bash
 cd trading-research
 pip install -r requirements.txt
-python -m pytest                                   # 149 test
+python -m pytest                                   # 151 test
 
 # dati (oro: PAXG e XAUUSDT perpetual; cripto giornaliere)
 python -m data.binance --market um   --symbol XAUUSDT  --interval 1m --start 2025-12 --end 2026-11
@@ -330,7 +339,7 @@ python -m research.combinata                        # piccole + trend sullo stes
 python -m research.prelievi                         # prelievi ogni mese -> results/prelievi.md
 MT5_DATI=/cartella/dei/file python -m research.simboli   # 16 simboli dai file di EsportaDati -> results/simboli.md
 python -m data.fred                                 # tassi d'interesse storici -> data/tassi.csv
-MT5_H1=/cartella/dei/file python -m research.largo  # EA su 42 mercati, barre da 1 ora -> results/largo.md
+MT5_H1=/cartella/dei/file python -m research.largo  # EA su 38 mercati, barre da 1 ora -> results/largo.md
 python mt5/tools/ea_ritracciamento_test.py         # EA target piccolo vs Python, operazione per operazione
 python mt5/tools/esporta_test.py                   # script EsportaDati nel finto terminale: file identici ai dati
 
@@ -385,5 +394,6 @@ sito ufficiale. Il modello presume che i payout vengano pagati, che lo stile non
 contestato e che la prop resti solvibile. PAXG è un proxy dell'oro (24/7, liquidità
 diversa). I risultati cripto 2020–2021 riflettono un mercato eccezionale. Lo studio sui 16
 simboli usa gli spread e gli swap di oggi per tutti gli anni. Anche lo studio largo usa gli
-spread di oggi (con una prova a spread doppio) e dividendi medi degli indici. Nulla qui è un
+spread di oggi (con una prova a spread doppio) e dividendi medi degli indici, e simula il costo
+del CFD sui futures degli indici. Nulla qui è un
 consiglio finanziario.

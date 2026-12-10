@@ -901,6 +901,12 @@ def report(res: dict) -> str:
     inizio, fine = ea["curva"].index[1], ea["curva"].index[-1]
     x10 = 10_000 * ea["curva"].iloc[-1] / ea["curva"].iloc[0]
     v10 = conti[10_000.0]["curva"].iloc[-1]
+    anni_dev = (pd.Timestamp(FINE_DEV) - ea["curva"].index[0]).days / 365.25
+    anni_test = (fine - pd.Timestamp(INIZIO_TEST)).days / 365.25
+
+    def _anno(df: pd.DataFrame) -> tuple[float, float]:
+        return (df.loc[:FINE_DEV].to_numpy().sum() / anni_dev, df.loc[INIZIO_TEST:].to_numpy().sum() / anni_test)
+
     L = [f"# L'EA TrendPortfolio su {len(ea['mercati'])} mercati, dal {inizio.year} a oggi, con i costi veri\n"]
     L.append(f"Dati veri del broker: barre da 1 ora dal 2007 al {_d(fine)} (per quasi tutti i CFD, non le "
              "valute, una sola barra al giorno fino al 20/11/2018), salvate in MT5 con lo script "
@@ -913,6 +919,11 @@ def report(res: dict) -> str:
              f"8%, lotti ideali: {_p(ea['dev']['annuo_pct'])} l'anno dal {inizio.year} al 2017 e "
              f"{_p(ea['test']['annuo_pct'])} l'anno dal 2018 a oggi. Probabilità che il guadagno 2018-2026 non sia "
              f"fortuna: {_p(100 * ea['psr_test'], 0, False)} (serve almeno 95%).")
+    pr_dev, pr_test = _anno(ea["parti"]["prezzo"])
+    costi_test = _anno(ea["contrib"])[1] - pr_test
+    L.append(f"- **Dal 2018 la tendenza dei prezzi non rende quasi più:** prima dei costi {_n(pr_test, 0, True)} $ "
+             f"l'anno su {_n(CONTO_IDEALE)} $ (fino al 2017: {_n(pr_dev, 0, True)} $). Spread e swap, tolti i "
+             f"dividendi, costano {_n(-costi_test, 0)} $ l'anno.")
     L.append(f"- **Quanto si soffre:** calo massimo {_p(-ea['tot']['calo_max_pct'], 0, False)} dal punto più alto, "
              f"mese peggiore {_p(ea['tot']['mese_peggiore_pct'])}, mesi in guadagno "
              f"{_p(ea['tot']['mesi_positivi_pct'], 0, False)}.")
@@ -923,8 +934,16 @@ def report(res: dict) -> str:
              f"Solo con il CFD a pronti: {_p(pr['dev']['annuo_pct'])} e {_p(pr['test']['annuo_pct'])} l'anno.")
     cm = g["conto_minimo"]
     if cm:
-        L.append(f"- **Conto minimo: {_n(cm)} $.** È il più piccolo dei conti provati che, con i lotti veri del "
-                 "broker, rende quasi come i lotti ideali (al massimo 1 punto l'anno in meno nel 2018-2026).\n")
+        solo_se = "" if g["funziona"] else ", ma conta solo se l'EA funziona"
+        testo = (f"- **Conto minimo: {_n(cm)} ${solo_se}.** È il più piccolo dei conti provati che, con i lotti veri "
+                 "del broker, rende quasi come i lotti ideali (al massimo 1 punto l'anno in meno nel 2018-2026).")
+        rc = conti[cm]
+        if rc["test"]["annuo_pct"] > ea["test"]["annuo_pct"]:
+            testo += (f" Con {_n(cm)} $ va meglio dei lotti ideali perché molti lotti minimi sono troppo grandi e "
+                      f"l'EA sta fuori dal mercato più spesso: in posizione il "
+                      f"{_p(100 * rc['in_pos'].to_numpy().mean(), 0, False)} dei giorni, contro il "
+                      f"{_p(100 * ea['in_pos'].to_numpy().mean(), 0, False)}.")
+        L.append(testo + "\n")
     else:
         L.append(f"- **Nessuno dei conti provati (fino a {_n(CONTI[-1])} $) rende quasi come i lotti ideali** con i "
                  "lotti veri del broker (al massimo 1 punto l'anno in meno nel 2018-2026).\n")
@@ -982,14 +1001,13 @@ def report(res: dict) -> str:
                  + "; ".join(f"{k} dal {_d(v)}" for k, v in ea["finiti"].items()) + ".")
 
     L.append("\n## Costi dell'EA\n")
-    anni_tot = (fine - ea["curva"].index[0]).days / 365.25
     L.append(f"In media in un anno (conto da {_n(CONTO_IDEALE)} $, lotti ideali):\n")
-    L.append("| Voce | $ l'anno |\n|---|---:|")
+    L.append(f"| Voce | {inizio.year}-2017, $ l'anno | 2018-2026, $ l'anno |\n|---|---:|---:|")
     for k, nome in (("prezzo", "Movimenti dei prezzi"), ("spread", "Spread delle operazioni"),
                     ("cambi", "Spread alle scadenze dei futures"), ("swap", "Swap e costo dei futures"),
                     ("dividendi", "Dividendi")):
-        L.append(f"| {nome} | {_n(ea['parti'][k].to_numpy().sum() / anni_tot, 0, True)} |")
-    L.append(f"| **Totale** | {_n(ea['contrib'].to_numpy().sum() / anni_tot, 0, True)} |\n")
+        L.append(f"| {nome} | {' | '.join(_n(x, 0, True) for x in _anno(ea['parti'][k]))} |")
+    L.append(f"| **Totale** | {' | '.join(f'**{_n(x, 0, True)}**' for x in _anno(ea['contrib']))} |\n")
 
     L.append("## Regole e limiti\n")
     L.append("- Regole fissate prima di avere i dati: vedi l'inizio di `research/largo.py`.")

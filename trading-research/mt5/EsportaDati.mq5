@@ -69,6 +69,15 @@ bool HaCifre(const string s)
    return false;
   }
 
+// Codice di una valuta o di un metallo (USD, EUR, XAU...). Un nome di 6 lettere e' una coppia solo se lo sono
+// tutte e due le meta': per esempio un indice di 6 lettere senza cifre non e' una coppia di valute.
+bool CodiceValuta(const string c)
+  {
+   string codici = ",USD,EUR,JPY,GBP,AUD,NZD,CAD,CHF,NOK,SEK,DKK,PLN,HUF,CZK,RON,BGN,TRY,ZAR,MXN,SGD,HKD,CNH,CNY,"
+                   "RUB,ILS,THB,KRW,INR,BRL,CLP,COP,ARS,IDR,MYR,PHP,TWD,SAR,AED,KWD,QAR,ISK,XAU,XAG,XPT,XPD,";
+   return StringLen(c) == 3 && StringFind(codici, "," + c + ",") >= 0;
+  }
+
 bool FiniscePer(const string s, const string fine)
   {
    int a = StringLen(s);
@@ -433,7 +442,8 @@ string TrovaSimbolo(const string voce, const string base, string &nota)
      }
    string alias[];
    int na = StringSplit(Alias(base), ',', alias);
-   bool valuta = (StringLen(base) == 6 && !HaCifre(base));   // coppie e metalli: EURUSD, XAUUSD...
+   bool valuta = (StringLen(base) == 6 && CodiceValuta(StringSubstr(base, 0, 3))
+                  && CodiceValuta(StringSubstr(base, 3, 3)));   // coppie e metalli: EURUSD, XAUUSD...
    string quotata = (valuta ? StringSubstr(base, 3, 3) : "");
    string migliore = "";
    int punti_migliori = -1000000;

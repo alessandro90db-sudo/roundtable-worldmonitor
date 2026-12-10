@@ -558,9 +558,11 @@ SIMBOLI_H1 = [
     ("EURUSD", 0.00001, 5, 1, "Euro vs US Dollar", 1.08, "2023-10-02", False),
     ("COPPER.fut", 0.0001, 4, 0, "Copper", 4.1, "2024-03-05", True),   # storia che parte dopo
     ("XAUUSD", 0.01, 2, 0, "Gold", 2000.0, "2023-10-02", False),                     # non e' nell'elenco
+    ("GERIDX", 0.01, 2, 0, "Germany index cash", 15000.0, "2023-10-02", False),     # 6 lettere, non e' una coppia
 ]
-LISTA = "# elenco di prova\nS&P.fut\nUS500, NAS100\n\nCOPPER.fut\r\neurusd\nNONESISTE.fut\n"
-ATTESI_H1 = {"SPFUT": "S&P.fut", "US500": "US500", "NAS100": "US100", "COPPERFUT": "COPPER.fut", "EURUSD": "EURUSD"}
+LISTA = "# elenco di prova\nS&P.fut\nUS500, NAS100\n\nCOPPER.fut\r\neurusd\nNONESISTE.fut\nGERIDX\n"
+ATTESI_H1 = {"SPFUT": "S&P.fut", "US500": "US500", "NAS100": "US100", "COPPERFUT": "COPPER.fut", "EURUSD": "EURUSD",
+             "GERIDX": "GERIDX"}
 # lo stesso elenco (US500 ed EURUSD) salvato in modi diversi, per esempio dal Blocco note di Windows
 VARIANTI_LISTA = [
     ("UTF-8 con BOM", "﻿# note\r\nUS500   # indice\r\n\r\n  eurusd\r\n", "utf-8"),
@@ -569,7 +571,7 @@ VARIANTI_LISTA = [
     ("una riga con virgole", "US500, eurusd", "ascii"),
 ]
 VISIBILI_ALLA_FINE = {"S&P.fut": 1, "US500": 0, "NAS100.fut": 1, "US100": 0, "EURUSD": 1, "COPPER.fut": 0,
-                      "XAUUSD": 0}
+                      "XAUUSD": 0, "GERIDX": 0}
 
 
 def barre_h1(seed: int, punti_inizio: int, primo_giorno: str) -> pd.DataFrame:
@@ -618,7 +620,7 @@ def prova_h1(td: Path) -> list[str]:
     (out / "Esporta" / "lista.txt").write_bytes(LISTA.encode("ascii"))
     log = run(exe, spec, out, tf=TF_H1)
     cartella = out / "Esporta"
-    if "ALERT EsportaDati FINITO: 5 simboli su 6" not in log:
+    if "ALERT EsportaDati FINITO: 6 simboli su 7" not in log:
         errori.append("H1: messaggio finale mancante")
     if "PERIODO_SBAGLIATO 0" not in log:
         errori.append("H1: lo script ha chiesto barre di un altro periodo")
