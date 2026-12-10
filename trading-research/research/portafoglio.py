@@ -58,6 +58,10 @@ G. Il paniere prudente: le stesse idee, nello stesso ordine e con gli stessi pes
       dal 2021, gli stessi prezzi delle barre da 1 ora), le idee delle ore rifatte sulle barre da 1 minuto con gli
       stessi costi (lo spread di oggi dell'ora delle barre da 1 ora, una volta sola); per ogni idea la media degli R
       del 2021-2026 sulle barre da 1 minuto, sulle barre da 1 ora come nello studio e da pessimisti.
+   5. Aggiunto dopo il punto 4 (sulle barre da 1 minuto le idee delle ore guadagnano quasi come nello studio: la prova
+      da pessimisti è troppo severa): il paniere con i costi doppi, cioè le operazioni del punto F con i costi doppi
+      del punto 3 (senza il punto 1). È la stima che uso per le conclusioni; il paniere prudente resta come caso
+      peggiore. Stesse gestioni e misure, anche solo negli anni di verifica e con metà del guadagno.
 
     MT5_H1=/cartella/1h MT5_DATI=/cartella/1m FABBRICA_CACHE=/cartella/lavoro python -m research.portafoglio [grande]
 
@@ -606,6 +610,37 @@ def plot(res: dict, path: Path, titolo: str | None = None) -> None:
     plt.close(fig)
 
 
+MINUTO_DA = 2021
+
+
+def prova_al_minuto(cache: Path, d_h1: Path) -> pd.DataFrame:
+    """Punto G4: le idee delle ore dove ci sono le barre da 1 minuto (file <simbolo>.npz della fabbrica in `cache`):
+    la media degli R dal 2021 sulle barre da 1 minuto, da 1 ora come nello studio e da 1 ora da pessimisti, con gli
+    stessi costi (lo spread di oggi dell'ora delle barre da 1 ora, una volta sola)."""
+    from research import ore
+    pub = gi.nomi_pubblici(d_h1)
+    a = pickle.load(open(cache / "ore_analisi.pkl", "rb"))
+    p = a["passate"]
+    righe = []
+    for _, r in p[p["giudizio"] == "regge"].iterrows():
+        if not (cache / f"{r['simbolo']}.npz").exists():
+            continue
+        dh, spec = gi.carica(r["simbolo"], d_h1, cache)
+        z = fb.carica(r["simbolo"], cache)
+        dm = fb.costruisci(r["simbolo"], z.point, z.t, z.o, z.h, z.l, z.c, spec.spread_ora)
+        om = fb.esegui(dm, ore.ingresso(dm, r["idea"]), r["stop"], r["target"], r["durata"], ore.fine_giornata(dm),
+                       costo_uscita=True)
+        oh = ore.operazioni(r, dh)
+        op_ = ore.operazioni(r, dh, pessimista=True)
+        fine = dm.t[-1]
+        tre = [o["R"][(o["anno"] >= MINUTO_DA) & (o["t_in"] < fine)] for o in (om, oh, op_)]
+        righe.append({"idea": f"{pub.get(r['simbolo'], r['simbolo'])}: {ore.descrivi(r['idea'])}",
+                      "n_m": tre[0].size, "media_m": float(tre[0].mean()), "t_m": fb._t(tre[0]),
+                      "n_h": tre[1].size, "media_h": float(tre[1].mean()), "t_h": fb._t(tre[1]),
+                      "media_p": float(tre[2].mean()), "t_p": fb._t(tre[2])})
+    return pd.DataFrame(righe)
+
+
 def calcola_grande(cache: Path, d_h1: Path, d_m1: Path | None = None) -> dict:
     """Punto F: il paniere grande e il confronto con quello delle 11 idee."""
     items = idee(cache, d_h1, d_m1)
@@ -620,6 +655,7 @@ def calcola_grande(cache: Path, d_h1: Path, d_m1: Path | None = None) -> dict:
     rmin_p = [rischio_lotto_minimo(x, d_eu, d_jp) for x in prudenti]
     res["prudente"] = analyse(prudenti, rmin_p, RISCHI_GRANDE, CURVE_GRANDE, RIF_GRANDE,
                               pesi=(res["idee"]["gruppo"].to_numpy(), res["idee"]["peso"].to_numpy()))
+    res["minuto"] = prova_al_minuto(cache, d_h1)
     return res
 
 
