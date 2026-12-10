@@ -62,6 +62,8 @@ G. Il paniere prudente: le stesse idee, nello stesso ordine e con gli stessi pes
       da pessimisti è troppo severa): il paniere con i costi doppi, cioè le operazioni del punto F con i costi doppi
       del punto 3 (senza il punto 1). È la stima che uso per le conclusioni; il paniere prudente resta come caso
       peggiore. Stesse gestioni e misure, anche solo negli anni di verifica e con metà del guadagno.
+H. Solo una descrizione (aggiunta dopo, non cambia nessun numero): da dove viene il guadagno del paniere con i costi
+   doppi, mercato per mercato (R per il peso dell'idea), e quanto negli anni in cui quel mercato è salito o sceso.
 
     MT5_H1=/cartella/1h MT5_DATI=/cartella/1m FABBRICA_CACHE=/cartella/lavoro python -m research.portafoglio [grande]
 
@@ -101,6 +103,7 @@ PER_OPERAZIONE = CHIAVI + ("idea", "w", "rmin")
 RISCHI_GRANDE = (0.0025, 0.005, 0.01, 0.015, 0.02, 0.03)       # punto F1
 CURVE_GRANDE = (0.005, 0.01, 0.02)
 RIF_GRANDE = 0.01
+TETTO_GRAFICO = 1e12
 STUDI = {"giorni": "più giorni, valute", "fabbrica": "dentro la giornata, barre da 1 minuto",
          "ore": "dentro la giornata, barre da 1 ora", "giorni_b": "più giorni, indici, oro e petrolio"}
 
@@ -424,8 +427,16 @@ def confronto(items: list[dict], rmin: list[np.ndarray], rischi=RISCHI_GRANDE) -
             "verifica": tabella(scegli_verifica(op, anni_di_verifica(items)), ("base",), rischi)}
 
 
+def _rischio(f: float) -> str:
+    """Il rischio a operazione con i decimali che servono: 0,25%, 0,5%, 1%."""
+    for dec in (0, 1, 2):
+        if abs(f * 100 * 10 ** dec - round(f * 100 * 10 ** dec)) < 1e-6:
+            return fb._p(f, dec)
+    return fb._p(f, 2)
+
+
 def _riga(r: pd.Series, stipendio: bool = True) -> str:
-    s = (f"| {fb._p(r['rischio'])} | {fb._euro(r['fine'])} | {fb._p(r['calo'])} | {fb._var(r['anno_tipico'])} | "
+    s = (f"| {_rischio(r['rischio'])} | {fb._euro(r['fine'])} | {fb._p(r['calo'])} | {fb._var(r['anno_tipico'])} | "
          f"{fb._var(r['anno_peggiore'])} | {fb._n(r['anni_in_perdita'])} su {fb._n(r['anni'])} | "
          f"{fb._euro(r['partenze_mediana'])} | {fb._euro(r['partenze_peggiore'])} | "
          f"{fb._n(r['partenze_azzerate'])} su {fb._n(r['partenze'])} |")
@@ -565,6 +576,224 @@ def report(res: dict) -> str:
     return "\n".join(L) + "\n"
 
 
+def _art(prep: str, x: float, dec: int = 0) -> str:
+    """Come fabbrica._art, anche per le percentuali sotto l'1 ("lo 0,8%", "dello 0,2%")."""
+    v = fb._p(x, dec)
+    if v.startswith("0"):
+        return {"il": "lo", "del": "dello", "nel": "nello"}[prep] + " " + v
+    return fb._art(prep, x, dec)
+
+
+def _anni_n(n: int) -> str:
+    return "1 anno" if n == 1 else f"{n} anni"
+
+
+def _frase(r: pd.Series) -> str:
+    return (f"anno tipico {fb._var(r['anno_tipico'])}, anno peggiore {fb._var(r['anno_peggiore'])}, calo massimo "
+            f"{fb._p(r['calo'])}; 100 € messi a inizio anno, dopo {ANNI_PARTENZA} anni: "
+            f"{fb._euro(r['partenze_mediana'])} a metà dei casi, {fb._euro(r['partenze_peggiore'])} nel caso peggiore; "
+            f"2.000 € al mese in {fb._anni(r['anni_stipendio'])} anni")
+
+
+def _base(t: pd.DataFrame) -> pd.DataFrame:
+    return t[t["gestione"] == "base"].set_index("rischio")
+
+
+VERSIONI = (("studio", "come negli studi (punto F)"), ("costi_doppi", "con i costi doppi (punto G5)"),
+            ("prudente", "prudente: da pessimisti e con i costi doppi (punto G)"))
+
+
+def report_grande(res: dict) -> str:
+    ide, cd, pr = res["idee"], res["costi_doppi"], res["prudente"]
+    ver = {"studio": res, "costi_doppi": cd, "prudente": pr}
+    conta = ide["studio"].value_counts()
+    oggi = float(ide["per_anno"].sum())
+    da_b = sorted(set(ide.loc[ide["verifica_da"] > PRIMO_VERIFICA, "verifica_da"]))
+    verifica = f"dal {PRIMO_VERIFICA}" + (f"; per le idee di Nikkei e oro delle ore dal {da_b[0]}" if da_b else "")
+    a, b = 0.005, 0.01
+    L = [f"# Il paniere grande: {len(ide)} idee sullo stesso conto\n",
+         f"Le {res['n_piccolo']} idee del [paniere di prima](portafoglio.md), più le {conta.get('ore', 0)} idee dentro "
+         f"la giornata che reggono nello [studio delle ore](ore.md) e le {conta.get('giorni_b', 0)} idee di più giorni "
+         f"su indici, oro e petrolio dello [studio dei mercati con una barra al giorno](giorni_b.md): tutte sullo "
+         f"stesso conto dal {res['primo_anno']} al {res['ultimo_anno']}, con le operazioni dei loro studi. Nessuna "
+         "idea nuova e nessuna scelta nuova. Regole fissate prima, in testa a `research/portafoglio.py` (punto F); "
+         "le prove dei costi (punto G) le ho aggiunte dopo aver visto i primi risultati, e possono solo peggiorarli.\n",
+         "## In breve\n",
+         f"- **{fb._n(res['n'])} operazioni in {res['ultimo_anno'] - res['primo_anno'] + 1} anni; oggi, con tutte le "
+         f"idee attive, circa {fb._n(round(oggi, -2))} l'anno** (circa "
+         f"{fb._n(oggi / 250)} per ogni giorno di borsa). In media {fb._n(res['media'], 3, True)} R a operazione "
+         f"(t = {fb._ft(res['t'])}): un vantaggio piccolo, ripetuto migliaia di volte."]
+    f0 = _base(res["tutto"])
+    L.append(f"- **Come negli studi, il conto cresce moltissimo**: con lo {_rischio(a)} a operazione "
+             f"{_frase(f0.loc[a])}.")
+    L.append(f"- **Ma il vantaggio è piccolo e dipende dai costi.** Con i costi doppi (uno spread in più a ogni "
+             f"operazione, come una scivolata) la media scende a {fb._n(cd['media'], 3, True)} R; rifacendo anche le "
+             f"uscite da pessimisti (dentro ogni barra da 1 ora prima lo stop) a {fb._n(pr['media'], 3, True)} R.")
+    mi = res["minuto"]
+    if len(mi):
+        amb = mi[(mi["media_h"] - mi["media_p"]).abs() > 0.01]
+        L.append(f"- **Le barre da 1 minuto danno ragione allo studio**: dal {MINUTO_DA}, su USDJPY, oro e Nikkei, le "
+                 f"{len(mi)} idee delle ore fanno in media {fb._n(mi['media_m'].mean(), 3, True)} R a operazione "
+                 f"sulle barre da 1 minuto, {fb._n(mi['media_h'].mean(), 3, True)} R sulle barre da 1 ora come nello "
+                 f"studio e {fb._n(mi['media_p'].mean(), 3, True)} R da pessimisti"
+                 + (f" (nelle {len(amb)} idee dove le due prove sono diverse: "
+                    f"{fb._n(amb['media_m'].mean(), 3, True)}, {fb._n(amb['media_h'].mean(), 3, True)} e "
+                    f"{fb._n(amb['media_p'].mean(), 3, True)})" if len(amb) else "")
+                 + ". La prova da pessimisti è troppo severa: per le conclusioni uso i costi doppi.")
+    c0, cv, cm = _base(cd["tutto"]), _base(cd["verifica"]), _base(cd["verifica_meta"])
+    for f in (a, b):
+        L.append(f"- **Con i costi doppi e lo {_rischio(f)} a operazione**: {_frase(c0.loc[f])}."
+                 .replace("lo 1%", "l'1%"))
+    for f in (a, b):
+        r = cv.loc[f]
+        perdita = (f"{fb._n(r['anni_in_perdita'])} anno in perdita" if r["anni_in_perdita"] == 1 else
+                   f"{fb._n(r['anni_in_perdita'])} anni in perdita" if r["anni_in_perdita"] else
+                   "nessun anno in perdita")
+        L.append(f"- **Solo negli anni di verifica** ({verifica}), costi doppi, {_rischio(f)}: anno tipico "
+                 f"{fb._var(r['anno_tipico'])}, {perdita} (il peggiore {fb._var(r['anno_peggiore'])}), calo "
+                 f"massimo {fb._p(r['calo'])}.")
+    r = cm.loc[a]
+    L.append(f"- **Se in più metà del guadagno fosse fortuna** (anni di verifica, costi doppi, {_rischio(a)}): anno "
+             f"tipico {fb._var(r['anno_tipico'])}, anno peggiore {fb._var(r['anno_peggiore'])}, calo massimo "
+             f"{fb._p(r['calo'])}. Su tutti gli anni: anno tipico "
+             f"{fb._var(_base(cd['tutto_meta']).loc[a, 'anno_tipico'])}, calo massimo "
+             f"{fb._p(_base(cd['tutto_meta']).loc[a, 'calo'])}.")
+    pv = res["piccolo"]["verifica"].set_index("rischio")
+    gv = _base(res["verifica"])
+    sotto = gv[gv["calo"] <= pv.loc[0.02, "calo"]]
+    if len(sotto):
+        r_g = sotto.index.max()
+        L.append(f"- **Rispetto al paniere di prima** (costi come negli studi, anni di verifica): le "
+                 f"{res['n_piccolo']} idee con il 2% a operazione fanno un anno tipico di "
+                 f"{fb._var(pv.loc[0.02, 'anno_tipico'])} con un calo massimo {fb._art('del', pv.loc[0.02, 'calo'])}; "
+                 f"il paniere grande con lo {_rischio(r_g)} fa {fb._var(gv.loc[r_g, 'anno_tipico'])} con un calo "
+                 f"{fb._art('del', gv.loc[r_g, 'calo'])}.".replace("con lo 1%", "con l'1%"))
+    dd = res.get("da_dove")
+    if dd is not None and len(dd) >= 3:
+        tre = dd.head(3)
+        L.append("- **Il guadagno viene soprattutto da pochi mercati**: " + ", ".join(
+            f"{r['mercato']} {fb._p(r['quota'])}" for _, r in tre.iterrows()) +
+            f" del totale (costi doppi). Molte idee comprano soltanto: le idee su {tre.iloc[0]['mercato']} hanno "
+            f"guadagnato {fb._n(tre.iloc[0]['R_su'], 0, True)} R negli anni in cui è salito e "
+            f"{fb._n(tre.iloc[0]['R_giu'], 0, True)} R in quelli in cui è sceso. Se questi mercati smettessero di "
+            "salire, il conto crescerebbe molto meno.")
+    st, ce = res["standard"].set_index("rischio"), res["cent"].set_index("rischio")
+    L.append(f"- **Con 100 € serve un conto cent con tutti questi mercati.** Su un conto standard il lotto minimo "
+             f"rischia da {fb._n(ide['rmin_mediano'].min(), 0)} a {fb._n(ide['rmin_mediano'].max(), 0)} € a "
+             f"operazione: con lo {_rischio(a)} (diviso per i pesi), nel primo anno l'operazione tipica rischia "
+             f"{_art('il', st.loc[a, 'rischio_vero_primo_anno'], 1)} del conto invece "
+             f"{_art('del', ce.loc[a, 'rischio_vero_primo_anno'], 1)} del conto cent, e "
+             f"{fb._n(st.loc[a, 'partenze_azzerate'])} partenze su {fb._n(st.loc[a, 'partenze'])} si azzerano "
+             f"(sul conto cent {fb._n(ce.loc[a, 'partenze_azzerate'])}). Per lo {_rischio(a)} su un conto standard "
+             f"servono circa {fb._euro(capitale_standard(ide, a))}.")
+    L.append(f"- **Una crescita del 70-80% al giorno non c'è**: anche sulla carta, con il 3% a operazione, l'anno "
+             f"tipico è {fb._var(f0.loc[0.03, 'anno_tipico'])} con un calo massimo "
+             f"{fb._art('del', f0.loc[0.03, 'calo'])}; con i costi doppi {fb._var(c0.loc[0.03, 'anno_tipico'])} e un "
+             f"calo {fb._art('del', c0.loc[0.03, 'calo'])}.\n")
+
+    L.append("## 1. Le idee\n")
+    L.append("| Idea | Studio | Operazioni | L'anno | Media (R) | ... con i costi doppi | ... prudente | t, tutti gli "
+             "anni | t, anni di verifica | Gruppo | Peso | Rischio del lotto minimo (conto standard) |")
+    L.append("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+    for i, r in ide.iterrows():
+        L.append(f"| {r['idea']} | {STUDI.get(r['studio'], r['studio'])} | {fb._n(r['n'])} | "
+                 f"{fb._n(r['per_anno'])} | {fb._n(r['media'], 3, True)} | "
+                 f"{fb._n(cd['idee'].loc[i, 'media'], 3, True)} | {fb._n(pr['idee'].loc[i, 'media'], 3, True)} | "
+                 f"{fb._ft(r['t'])} | {fb._ft(r['t_v'])} (dal {r['verifica_da']}) | {r['gruppo'] + 1} | "
+                 f"{fb._n(r['peso'], 2)} | {fb._n(r['rmin_mediano'], 2)} € |")
+    L.append("\nGruppo: idee con guadagni mensili simili (correlazione oltre 0,5); ogni idea di un gruppo di n "
+             "rischia 1/n. Le idee delle ore sui mercati che prima del 2019 hanno una sola barra al giorno (oro, "
+             "Nikkei) hanno operazioni dal 2019. Rischio del lotto minimo: euro persi allo stop con il lotto minimo "
+             "(a metà dei casi).\n")
+
+    L.append(f"## 2. Tre versioni del conto, {res['primo_anno']}-{res['ultimo_anno']} (rischio fisso)\n")
+    for k, nome in VERSIONI:
+        L.append(f"**{nome[0].upper() + nome[1:]}**\n")
+        L += _tab(_base(ver[k]["tutto"]).reset_index(), gestione=False)
+        L.append("")
+    L.append("Partenze: 100 € messi il 1° gennaio di ogni anno; il conto 5 anni dopo. Anni per arrivare al conto "
+             "che rende 2.000 € al mese: percorsi di 15 anni fatti con gli anni veri estratti a caso (a metà dei "
+             "percorsi; tra parentesi quanti ci arrivano). Oltre qualche centinaio di migliaia di euro i numeri non "
+             "vogliono dire niente: i lotti diventano troppo grandi per questi mercati.\n")
+    L.append(f"## 3. Solo gli anni di verifica ({verifica}), rischio fisso\n")
+    for k, nome in VERSIONI:
+        L.append(f"**{nome[0].upper() + nome[1:]}**\n")
+        L += _tab(_base(ver[k]["verifica"]).reset_index(), gestione=False)
+        L.append("")
+    L.append("## 4. Con i costi doppi: le tre gestioni\n")
+    L.append(f"Tutti gli anni, {res['primo_anno']}-{res['ultimo_anno']}:\n")
+    L += _tab(cd["tutto"])
+    L.append(f"\nSolo gli anni di verifica:\n")
+    L += _tab(cd["verifica"])
+    L.append("\n## 5. Se metà del guadagno fosse fortuna (costi doppi)\n")
+    L.append("Delle idee che passano una verifica, alcune passano per fortuna. Qui ogni operazione perde in più metà "
+             "del guadagno medio della sua idea (con i costi doppi).\n")
+    L.append(f"Tutti gli anni:\n")
+    L += _tab(cd["tutto_meta"])
+    L.append(f"\nSolo gli anni di verifica:\n")
+    L += _tab(cd["verifica_meta"])
+    if len(mi):
+        L.append(f"\n## 6. Le barre da 1 minuto ({MINUTO_DA}-{res['ultimo_anno']})\n")
+        L.append("Dentro una barra da 1 ora non si sa se il prezzo tocca prima lo stop o il target. Lo studio segue un "
+                 "giro fisso (apertura, minimo, massimo, chiusura nelle barre in salita); la prova da pessimisti "
+                 "mette sempre prima lo stop. Dove ci sono le barre da 1 minuto (gli stessi prezzi) si vede cosa è "
+                 "successo davvero. Media degli R a operazione, stessi costi.\n")
+        L.append("| Idea | Operazioni (1 minuto) | Barre da 1 minuto | Barre da 1 ora, come nello studio | "
+                 "Barre da 1 ora, da pessimisti |")
+        L.append("|---|---:|---:|---:|---:|")
+        for _, r in mi.iterrows():
+            L.append(f"| {r['idea']} | {fb._n(r['n_m'])} | {fb._n(r['media_m'], 3, True)} (t {fb._ft(r['t_m'])}) | "
+                     f"{fb._n(r['media_h'], 3, True)} (t {fb._ft(r['t_h'])}) | "
+                     f"{fb._n(r['media_p'], 3, True)} (t {fb._ft(r['t_p'])}) |")
+        L.append("")
+    L.append(f"## 7. Il paniere di prima con gli stessi rischi (come negli studi)\n")
+    for k, nome in (("tutto", f"tutti gli anni, {res['primo_anno']}-{res['ultimo_anno']}"),
+                    ("verifica", f"solo gli anni di verifica, dal {PRIMO_VERIFICA}")):
+        L.append(f"**Le {res['n_piccolo']} idee di prima, {nome}**\n")
+        L += _tab(res["piccolo"][k], gestione=False)
+        L.append("")
+    L.append("## 8. Il lotto minimo con 100 € (come negli studi)\n")
+    L.append("Con 100 € il rischio voluto è di pochi centesimi, ma il lotto minimo di un conto standard rischia "
+             "di più. Qui si apre il lotto minimo quando serve (il rischio vero sale), rischio fisso.\n")
+    for nome, t in (("Conto standard (lotto minimo 0,01)", res["standard"]),
+                    ("Conto cent (lotti 100 volte più piccoli)", res["cent"])):
+        L.append(f"**{nome}**\n")
+        L += _tab(t, stipendio=False, gestione=False)
+        L.append("")
+        L.append("Rischio vero dell'operazione tipica nel primo anno: " + ", ".join(
+            f"{_rischio(r['rischio'])} voluto → {fb._p(r['rischio_vero_primo_anno'], 1)}" for _, r in t.iterrows())
+            + ".\n")
+    if dd is not None and len(dd):
+        L.append("## 9. Da dove viene il guadagno (costi doppi)\n")
+        L.append("Somma degli R di tutte le operazioni, ognuno per il peso della sua idea, mercato per mercato. "
+                 "Salito o sceso: il prezzo dalla prima apertura all'ultima chiusura dell'anno.\n")
+        L.append("| Mercato | Idee | Parte del guadagno | R | Negli anni in cui è salito | Negli anni in cui è sceso "
+                 "| Anni in perdita |")
+        L.append("|---|---:|---:|---:|---:|---:|---:|")
+        for _, r in dd.iterrows():
+            L.append(f"| {r['mercato']} | {r['idee']} | {fb._p(r['quota'])} | {fb._n(r['R'], 0, True)} | "
+                     f"{fb._n(r['R_su'], 0, True)} ({_anni_n(r['anni_su'])}) | {fb._n(r['R_giu'], 0, True)} "
+                     f"({_anni_n(r['anni_giu'])}) | {r['anni_in_perdita']} su {r['anni']} |")
+        L.append("")
+    L.append("## 10. Cosa vuol dire\n")
+    L.append(f"- È la cosa più forte trovata finora, e regge negli anni di verifica anche con i costi doppi. Ma non è "
+             f"un colpo grosso al giorno: sono circa {fb._n(oggi / 250)} operazioni piccole per ogni giorno di borsa, "
+             f"su {ide['idea'].str.split(':').str[0].nunique()} mercati, e il conto cresce con l'interesse composto.")
+    L.append(f"- Il vantaggio di ogni operazione è piccolo: uno spread in più a ogni operazione toglie "
+             f"{fb._art('il', 1 - cd['media'] / res['media'])} del guadagno medio. L'EA deve entrare e uscire "
+             "esattamente come nella prova, con un broker dagli spread bassi.")
+    L.append("- I cali sono grandi: con l'1% a operazione il conto può perdere più della metà prima di risalire. Lo "
+             "0,5% è più tranquillo e cresce comunque molto negli anni buoni.")
+    if dd is not None and len(dd):
+        r = dd.iloc[0]
+        L.append(f"- Il rischio più grande è {r['mercato']}: {_art('il', r['quota'])} del guadagno, quasi tutto negli "
+                 "anni in cui è salito. Se per anni scendesse, il paniere crescerebbe molto meno; per questo conviene "
+                 "guardare ogni anno come vanno le idee su quel mercato.")
+    L.append("- I numeri del passato sono un massimo: alcune idee possono essere fortuna (punto 5) e i mercati "
+             "cambiano. Prima si prova in demo, poi con pochi soldi su un conto cent.")
+    return "\n".join(L) + "\n"
+
+
 def plot(res: dict, path: Path, titolo: str | None = None) -> None:
     import matplotlib
     matplotlib.use("Agg")
@@ -576,15 +805,21 @@ def plot(res: dict, path: Path, titolo: str | None = None) -> None:
     rif = res["rif"]
     for (f, s), colore in zip(sorted(res["curve"].items()), blu):
         s = s.clip(lower=0.01)
-        a1.plot(s.index, s.values, color=colore, lw=1.8, label=f"rischio {fb._p(f)} a operazione")
+        a1.plot(s.index, s.values, color=colore, lw=1.8, label=f"rischio {_rischio(f)} a operazione")
     s = res["curve_meta"][rif].clip(lower=0.01)
-    a1.plot(s.index, s.values, color=fb.ARANCIO, lw=1.6, ls="--", label=f"rischio {fb._p(rif)}, metà del guadagno")
+    a1.plot(s.index, s.values, color=fb.ARANCIO, lw=1.6, ls="--",
+            label=f"rischio {_rischio(rif)}, metà del guadagno")
     a1.axvline(pd.Timestamp(f"{PRIMO_VERIFICA}-01-01"), color=fb.INK2, lw=0.8)
     a1.text(pd.Timestamp(f"{PRIMO_VERIFICA}-03-01"), 0.03, "anni di verifica →", transform=a1.get_xaxis_transform(),
             color=fb.INK2, fontsize=8, va="bottom", ha="left")
     a1.axhline(fb.PARTENZA, color=fb.INK2, lw=0.8, ls=":")
     a1.set_yscale("log")
-    a1.yaxis.set_major_formatter(FuncFormatter(lambda v, _: fb._euro(v).replace(" (conto azzerato)", "")))
+    if max(float(c.max()) for c in res["curve"].values()) > TETTO_GRAFICO:     # oltre, i numeri non dicono niente
+        a1.set_ylim(top=TETTO_GRAFICO)
+        a1.text(0.99, 0.03, "il grafico si ferma a 1.000 miliardi €", transform=a1.transAxes, color=fb.INK2,
+                fontsize=8, ha="right", va="bottom")
+    a1.yaxis.set_major_formatter(FuncFormatter(
+        lambda v, _: f"{fb._n(v / 1e9)} miliardi €" if v >= 1e12 else fb._euro(v).replace(" (conto azzerato)", "")))
     a1.legend(frameon=False, fontsize=8, loc="upper left")
     a1.set_title(f"100 € dal {res['primo_anno']}, tutte le idee insieme", color=fb.INK, fontsize=10.5, loc="left")
 
@@ -594,7 +829,7 @@ def plot(res: dict, path: Path, titolo: str | None = None) -> None:
     a2.axhline(0, color=fb.INK2, lw=0.8)
     a2.set_xticks(range(int(fa.index.min()) + 1, int(fa.index.max()) + 1, 3))
     a2.set_ylabel("% nell'anno", color=fb.INK2, fontsize=9)
-    a2.set_title(f"Anno per anno, rischio {fb._p(rif)} a operazione", color=fb.INK, fontsize=10.5, loc="left")
+    a2.set_title(f"Anno per anno, rischio {_rischio(rif)} a operazione", color=fb.INK, fontsize=10.5, loc="left")
     for a in (a1, a2):
         a.grid(axis="y", color=fb.GRID, lw=0.8)
         a.set_axisbelow(True)
@@ -602,12 +837,35 @@ def plot(res: dict, path: Path, titolo: str | None = None) -> None:
         a.tick_params(colors=fb.INK2, labelsize=8.5)
     if titolo is None:
         n_giorni = int((~res["idee"]["idea"].str.contains("rottura: notte")).sum())
-        titolo = f"Il paniere: {n_giorni} idee di più giorni e 1 dentro la giornata"
-    fig.suptitle(f"{titolo}, circa {fb._n(res['per_anno'])} operazioni l'anno", color=fb.INK, fontsize=13, x=0.02,
-                 ha="left")
-    fig.subplots_adjust(left=0.06, right=0.985, top=0.86, bottom=0.08, wspace=0.18)
+        titolo = (f"Il paniere: {n_giorni} idee di più giorni e 1 dentro la giornata, circa "
+                  f"{fb._n(res['per_anno'])} operazioni l'anno")
+    fig.suptitle(titolo, color=fb.INK, fontsize=13, x=0.02, ha="left")
+    alto = max(float(c.max()) for c in res["curve"].values())
+    fig.subplots_adjust(left=0.085 if alto >= 1e9 else 0.06, right=0.985, top=0.86, bottom=0.08, wspace=0.18)
     fig.savefig(path, dpi=200)
     plt.close(fig)
+
+
+def da_dove(items: list[dict], w: np.ndarray, d_h1: Path, cache: Path) -> pd.DataFrame:
+    """Punto H: il guadagno (R per il peso, costi doppi) mercato per mercato: la parte del totale e la somma negli anni
+    in cui il mercato è salito o sceso (dalla prima apertura all'ultima chiusura dell'anno)."""
+    pub = gi.nomi_pubblici(d_h1)
+    per = {}
+    for i, x in enumerate(items):
+        o = costi_doppi(x["op"])
+        per.setdefault(x["simbolo"], []).append(pd.Series(o["R"] * w[i]).groupby(o["anno"]).sum())
+    righe = []
+    for sym, vs in per.items():
+        s = pd.concat(vs, axis=1).fillna(0.0).sum(axis=1)
+        mov = fb.movimento_annuo(gi.carica(sym, d_h1, cache)[0])
+        su = [y for y in s.index if mov.get(y, 0.0) > 0]
+        giu = [y for y in s.index if mov.get(y, 0.0) < 0]
+        righe.append({"mercato": pub.get(sym, sym), "idee": len(vs), "R": float(s.sum()),
+                      "R_su": float(s[su].sum()), "anni_su": len(su), "R_giu": float(s[giu].sum()),
+                      "anni_giu": len(giu), "anni_in_perdita": int((s < 0).sum()), "anni": int(s.size)})
+    out = pd.DataFrame(righe).sort_values("R", ascending=False).reset_index(drop=True)
+    out["quota"] = out["R"] / out["R"].sum()
+    return out
 
 
 MINUTO_DA = 2021
@@ -651,12 +909,22 @@ def calcola_grande(cache: Path, d_h1: Path, d_m1: Path | None = None) -> dict:
     res = analyse(tutti, rmin, RISCHI_GRANDE, CURVE_GRANDE, RIF_GRANDE)
     res["piccolo"] = confronto(items, rmin[:len(items)])
     res["n_piccolo"] = len(items)
+    pesi = (res["idee"]["gruppo"].to_numpy(), res["idee"]["peso"].to_numpy())
     prudenti = idee(cache, d_h1, d_m1, prudente=True) + idee_nuove(cache, d_h1, prudente=True)
     rmin_p = [rischio_lotto_minimo(x, d_eu, d_jp) for x in prudenti]
-    res["prudente"] = analyse(prudenti, rmin_p, RISCHI_GRANDE, CURVE_GRANDE, RIF_GRANDE,
-                              pesi=(res["idee"]["gruppo"].to_numpy(), res["idee"]["peso"].to_numpy()))
+    res["prudente"] = analyse(prudenti, rmin_p, RISCHI_GRANDE, CURVE_GRANDE, RIF_GRANDE, pesi=pesi)
     res["minuto"] = prova_al_minuto(cache, d_h1)
+    doppi = [{**x, "op": costi_doppi(x["op"])} for x in tutti]
+    res["costi_doppi"] = analyse(doppi, rmin, RISCHI_GRANDE, CURVE_GRANDE, RIF_GRANDE, pesi=pesi)
+    res["da_dove"] = da_dove(tutti, pesi[1], d_h1, cache)
     return res
+
+
+def plot_grande(res: dict, path: Path) -> None:
+    """Il grafico del paniere grande con i costi doppi (punto G5: la stima delle conclusioni)."""
+    oggi = float(res["idee"]["per_anno"].sum())
+    plot(res["costi_doppi"], path, f"Il paniere grande con i costi doppi: {len(res['idee'])} idee, oggi circa "
+                                   f"{fb._n(round(oggi, -2))} operazioni l'anno")
 
 
 def main(cache: Path | None = None, d_h1: Path | None = None, d_m1: Path | None = None,
@@ -668,7 +936,7 @@ def main(cache: Path | None = None, d_h1: Path | None = None, d_m1: Path | None 
         res = calcola_grande(cache, d_h1, d_m1)
         pickle.dump(res, open(cache / "paniere_grande.pkl", "wb"))
         (RESULTS / "paniere_grande.md").write_text(report_grande(res), encoding="utf-8")
-        plot(res, RESULTS / "paniere_grande.png", f"Il paniere grande: {len(res['idee'])} idee")
+        plot_grande(res, RESULTS / "paniere_grande.png")
         return res
     items = idee(cache, d_h1, d_m1)
     d_eu, _ = gi.carica("EURUSD", d_h1, cache)

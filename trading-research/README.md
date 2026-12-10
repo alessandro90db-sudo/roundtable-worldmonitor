@@ -375,6 +375,35 @@ backtest ed esperimenti su dati reali (oro e cripto, archivio pubblico di Binanc
     - Regole all'inizio di [`research/giorni_b.py`](research/giorni_b.py)
       ([grafico](results/giorni_b.png)).
 
+29. **Il paniere grande: 35 idee sullo stesso conto.** Le 11 idee del punto 26, le 16 del
+    punto 27 e le 8 del punto 28 insieme, con le operazioni dei loro studi: 61.194
+    operazioni dal 2007, oggi circa 4.200 l'anno (circa 17 per giorno di borsa), in media
+    +0,083 R, t = 16,9. Nessuna idea nuova e nessuna scelta nuova; regole fissate prima.
+    - Come negli studi cresce moltissimo (0,5% a operazione: anno tipico +88%, calo massimo
+      31%), **ma il vantaggio è piccolo e dipende dai costi**: con i costi doppi (uno spread
+      in più a ogni operazione) la media scende a +0,059 R; rifacendo anche le uscite da
+      pessimisti (dentro ogni barra da 1 ora prima lo stop) a +0,045 R.
+    - **Le barre da 1 minuto danno ragione allo studio**: dal 2021, sulle 15 idee delle ore
+      dove ci sono (USDJPY, oro, Nikkei), +0,084 R con le barre da 1 minuto, +0,086 R con le
+      barre da 1 ora come nello studio, +0,071 R da pessimisti. Per le conclusioni uso i
+      costi doppi.
+    - **Con i costi doppi e lo 0,5% a operazione: anno tipico +58%, anno peggiore −12%,
+      calo massimo 38%**; 100 € messi a inizio anno dopo 5 anni diventano circa 1.400 €
+      (nel caso peggiore 261 €); 2.000 € al mese in circa 12 anni. Con l'1%: anno tipico
+      +126%, calo massimo 64%, 6 anni.
+    - Solo negli anni di verifica (dal 2018), costi doppi: con lo 0,5% anno tipico +108% e
+      calo massimo 33%; con l'1% +264% e calo massimo 57%. Se metà del guadagno fosse
+      fortuna, con lo 0,5%: +55% negli anni di verifica, +24% su tutti gli anni (calo 63%).
+    - **Il guadagno viene da pochi mercati**: USDJPY 34% (quasi tutto negli anni in cui è
+      salito), oro 15%, Brent 14%, WTI 12%. Molte idee comprano soltanto.
+    - **Con 100 € serve un conto cent con tutti questi mercati**: con lo 0,5% su un conto
+      standard il lotto minimo fa rischiare all'operazione tipica lo 0,8% del conto invece
+      dello 0,2% del conto cent, e 7 partenze su 16 si azzerano.
+    - Una crescita del 70-80% al giorno non c'è nemmeno qui: con il 3% a operazione e i
+      costi doppi l'anno tipico è +299% con un calo massimo del 99%.
+    - Regole all'inizio di [`research/portafoglio.py`](research/portafoglio.py) (punti F, G
+      e G5) ([grafico](results/paniere_grande.png)).
+
 Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 [`results/trend_carry.md`](results/trend_carry.md),
 [`results/funding_carry.md`](results/funding_carry.md),
@@ -402,7 +431,8 @@ Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 [`results/giorni.md`](results/giorni.md),
 [`results/portafoglio.md`](results/portafoglio.md),
 [`results/ore.md`](results/ore.md),
-[`results/giorni_b.md`](results/giorni_b.md).
+[`results/giorni_b.md`](results/giorni_b.md),
+[`results/paniere_grande.md`](results/paniere_grande.md).
 
 ![passaggio vs edge](results/propsim_pass_vs_edge.png)
 
@@ -412,18 +442,18 @@ Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 |---|---|
 | `propsim/` | Simulatore Monte Carlo di challenge e conti finanziati, a singoli trade o con i rendimenti giornalieri di una strategia (`portfolio.py`). Gestisce floor statico, trailing di fine giornata o intraday (con MFE dei trade), perdita giornaliera, giorni minimi, consistenza, payout, split, fee, abbonamenti e attivazione. È verificato contro i risultati teorici. |
 | `validation/` | Dice se un backtest prova qualcosa: PSR, **Deflated Sharpe** (corregge per il numero di varianti provate), track record minimo, PBO/CSCV, bootstrap a blocchi e drawdown Monte Carlo. Include un lettore di CSV e degli export "Deals/Affari" di MT5. `oos_monitor` traccia le rette PROMUOVI/FERMA del test sequenziale (SPRT) per il periodo dopo il sigillo. |
-| `research/` | Esperimenti sull'oro (ingressi casuali, regimi, progressione dei lotti, ipotesi intraday), trend following giornaliero, straddle sulle notizie, target piccolo tick per tick (`small_tp.py`), modi per controbilanciare le operazioni mai chiuse (`recovery.py`), regole di ingresso per il target piccolo (`ingressi.py`), il trend come allarme per il target piccolo (`allerta.py`), le correzioni passo per passo del target piccolo (`correzioni.py`), il blocco giornaliero sul target piccolo (`blocco.py`), la copertura con lotto doppio delle operazioni in perdita (`copertura.py`), la pausa oraria sul target piccolo (`fasce.py`), piccole senza stop e trend sullo stesso conto con lotti che crescono (`combinata.py`), i prelievi ogni mese sulle stesse prove (`prelievi.py`), il target piccolo e il trend sui 16 simboli del broker con spread e swap veri (`simboli.py`), l'EA su 38 mercati con barre da 1 ora dal 2007 e regole fissate prima dei dati (`largo.py`), il carry delle valute con gli stessi dati (`carry.py`), 4.500 idee sui 16 simboli con gestione aggressiva e i controlli sul primo prezzo e sul passato (`fabbrica.py`), 874 idee di più giorni sulle valute dal 2007 (`giorni.py`), tutte le idee che reggono sullo stesso conto con modi diversi di gestire il rischio (`portafoglio.py`), 9.178 idee dentro la giornata sulle barre da 1 ora dal 2007 (`ore.py`), 811 idee di più giorni su indici, oro e petrolio (`giorni_b.py`), le aperture forti dei 16 titoli americani di un video (`aperture.py`: regole fissate, si aspettano i dati), la versione Python di riferimento della logica dell'EA (`trend_portfolio.py`) e il lettore dei file salvati in MT5 dallo script di esportazione (`mt5data.py`). |
+| `research/` | Esperimenti sull'oro (ingressi casuali, regimi, progressione dei lotti, ipotesi intraday), trend following giornaliero, straddle sulle notizie, target piccolo tick per tick (`small_tp.py`), modi per controbilanciare le operazioni mai chiuse (`recovery.py`), regole di ingresso per il target piccolo (`ingressi.py`), il trend come allarme per il target piccolo (`allerta.py`), le correzioni passo per passo del target piccolo (`correzioni.py`), il blocco giornaliero sul target piccolo (`blocco.py`), la copertura con lotto doppio delle operazioni in perdita (`copertura.py`), la pausa oraria sul target piccolo (`fasce.py`), piccole senza stop e trend sullo stesso conto con lotti che crescono (`combinata.py`), i prelievi ogni mese sulle stesse prove (`prelievi.py`), il target piccolo e il trend sui 16 simboli del broker con spread e swap veri (`simboli.py`), l'EA su 38 mercati con barre da 1 ora dal 2007 e regole fissate prima dei dati (`largo.py`), il carry delle valute con gli stessi dati (`carry.py`), 4.500 idee sui 16 simboli con gestione aggressiva e i controlli sul primo prezzo e sul passato (`fabbrica.py`), 874 idee di più giorni sulle valute dal 2007 (`giorni.py`), tutte le idee che reggono sullo stesso conto con modi diversi di gestire il rischio, e il paniere grande con le 35 idee, i costi doppi e la prova sulle barre da 1 minuto (`portafoglio.py`), 9.178 idee dentro la giornata sulle barre da 1 ora dal 2007 (`ore.py`), 811 idee di più giorni su indici, oro e petrolio (`giorni_b.py`), le aperture forti dei 16 titoli americani di un video (`aperture.py`: regole fissate, si aspettano i dati), la versione Python di riferimento della logica dell'EA (`trend_portfolio.py`) e il lettore dei file salvati in MT5 dallo script di esportazione (`mt5data.py`). |
 | `mt5/` | **EA per MetaTrader 5** `TrendPortfolio_PropGuard.mq5`: portafoglio trend following multi-strumento con volatilità obiettivo e protezione delle regole prop. Guida in italiano in [`mt5/LEGGIMI.md`](mt5/LEGGIMI.md). C'è anche `TargetPiccolo_Ritracciamento.mq5` (target piccolo con chiusura delle perdenti sul rimbalzo, solo per prove in demo; guida in [`mt5/LEGGIMI_TargetPiccolo.md`](mt5/LEGGIMI_TargetPiccolo.md)) e lo script `EsportaDati.mq5`, che salva i prezzi (barre da 1 minuto, 1 ora o 1 giorno) e i costi veri dei simboli scritti in un elenco; la prima esportazione (16 simboli, barre da 1 minuto) è usata nel punto 21, la seconda (barre da 1 ora dal 2007) servirà al punto 22 (guida in [`mt5/LEGGIMI_EsportaDati.md`](mt5/LEGGIMI_EsportaDati.md)). Lo script `EsportaSecondi.mq5` ricava dai tick le barre da 1 secondo di un simbolo, per studiare lo scalping di pochi secondi (guida in [`mt5/LEGGIMI_EsportaSecondi.md`](mt5/LEGGIMI_EsportaSecondi.md)). In `mt5/tools/` ci sono il controllo di sintassi con g++, due mini-simulatori che eseguono la logica degli EA e la confrontano con Python, e un finto terminale che controlla i file scritti dallo script di esportazione. |
 | `data/` | Downloader dell'archivio pubblico Binance (`data.binance.vision`): candele, funding e tick (scambi aggregati). `fred.py` scarica i tassi d'interesse storici dall'archivio pubblico FRED e scrive `tassi.csv`, l'unico file di dati nel repository (serve al punto 22). Gli altri dati scaricati non vengono versionati. |
 | `results/` | Tabelle e grafici generati. |
-| `tests/` | 230 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); gli EA hanno la stessa logica della versione Python (quello del target piccolo operazione per operazione) e le protezioni funzionano. |
+| `tests/` | 236 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); gli EA hanno la stessa logica della versione Python (quello del target piccolo operazione per operazione) e le protezioni funzionano. |
 
 ## Uso
 
 ```bash
 cd trading-research
 pip install -r requirements.txt
-python -m pytest                                   # 230 test
+python -m pytest                                   # 236 test
 
 # dati (oro: PAXG e XAUUSDT perpetual; cripto giornaliere)
 python -m data.binance --market um   --symbol XAUUSDT  --interval 1m --start 2025-12 --end 2026-11
@@ -455,6 +485,7 @@ MT5_H1=/cartella/dei/file python -m research.carry  # carry delle valute, stessi
 MT5_DATI=/cartella/1m FABBRICA_CACHE=/cartella/lavoro MT5_H1=/cartella/1h python -m research.fabbrica  # 4.500 idee -> results/fabbrica.md
 FABBRICA_CACHE=/cartella/lavoro MT5_H1=/cartella/1h python -m research.giorni  # 874 idee di più giorni -> results/giorni.md
 MT5_DATI=/cartella/1m FABBRICA_CACHE=/cartella/lavoro MT5_H1=/cartella/1h python -m research.portafoglio  # il paniere -> results/portafoglio.md
+MT5_DATI=/cartella/1m FABBRICA_CACHE=/cartella/lavoro MT5_H1=/cartella/1h python -m research.portafoglio grande  # il paniere grande (35 idee) -> results/paniere_grande.md
 FABBRICA_CACHE=/cartella/lavoro MT5_H1=/cartella/1h python -m research.ore      # 9.178 idee dentro la giornata sulle barre da 1 ora -> results/ore.md
 FABBRICA_CACHE=/cartella/lavoro MT5_H1=/cartella/1h python -m research.giorni_b # 811 idee di più giorni su indici, oro e petrolio -> results/giorni_b.md
 MT5_AZIONI=/cartella/dei/file python -m research.aperture  # aperture forti dei 16 titoli -> results/aperture.md
