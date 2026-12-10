@@ -705,8 +705,13 @@ def pezzi_di(mk: Mercato, solo_pronti: bool) -> list:
 
 def simula(m: Mondo, mercati: list[Mercato], p: Params = Params(), conto: float = CONTO_IDEALE,
            lotti_veri: bool = True, costo_x: float = 1.0, swap: bool = True, sposta: bool = True,
-           dividendi: bool = True, solo_pronti: bool = False) -> dict:
-    """Il conto con l'EA TrendPortfolio sui mercati scelti: equity giorno per giorno e risultato per mercato."""
+           dividendi: bool = True, solo_pronti: bool = False, carry: np.ndarray | None = None,
+           carry_ok: np.ndarray | None = None) -> dict:
+    """Il conto con l'EA TrendPortfolio sui mercati scelti: equity giorno per giorno e risultato per mercato.
+
+    carry: carry annuo a favore dei long, giorno per giorno (giorni × mercati), noto il giorno dell'operazione;
+    si usa con p.carry_weight > 0 sui mercati con carry_ok (come InpCarryWeight e InpCarryForexOnly dell'EA).
+    """
     cal = m.cal
     n_g = len(cal)
     nomi = [mk.nome for mk in mercati]
@@ -739,6 +744,7 @@ def simula(m: Mondo, mercati: list[Mercato], p: Params = Params(), conto: float 
     curva = np.full(n_g, np.nan)
     parti = {k: np.zeros((n_g, n)) for k in ("prezzo", "swap", "dividendi", "spread", "cambi")}
     in_pos = np.zeros((n_g, n), bool)
+    lato = np.zeros((n_g, n), np.int8)
     scambi = 0
     inizio = max(p.lookbacks) + p.vol_days + 2
     for t in range(inizio, n_g):
@@ -778,7 +784,8 @@ def simula(m: Mondo, mercati: list[Mercato], p: Params = Params(), conto: float 
                 lots[i], tiene[i] = 0.0, -1
                 scambi += 1
         # 2) ribilancio con i segnali sulle chiusure fino a ieri
-        w = target_weights_row(sig[t - 1], logr[t - p.vol_days:t], p)
+        w = target_weights_row(sig[t - 1], logr[t - p.vol_days:t], p,
+                               carry=None if carry is None else carry[t], carry_eligible=carry_ok)
         for i in range(n):
             k = attivo[t, i]
             if k < 0 or (tiene[i] >= 0 and tiene[i] != k) or t >= fine[i]:
@@ -808,11 +815,13 @@ def simula(m: Mondo, mercati: list[Mercato], p: Params = Params(), conto: float 
                 scambi += 1
         curva[t] = eq
         in_pos[t] = lots != 0.0
+        lato[t] = np.sign(lots)
     curva[inizio - 1] = conto
     curva = pd.Series(curva, index=cal).iloc[inizio - 1:]
     parti_df = {k: pd.DataFrame(v, index=cal, columns=nomi).iloc[inizio:] for k, v in parti.items()}
     return {"curva": curva, "parti": parti_df, "contrib": sum(parti_df.values()), "scambi": scambi,
             "mercati": nomi, "in_pos": pd.DataFrame(in_pos, index=cal, columns=nomi).iloc[inizio:],
+            "lato": pd.DataFrame(lato, index=cal, columns=nomi).iloc[inizio:],
             "finiti": {nomi[i]: cal[fine[i]] for i in range(n) if fine[i] < n_g}}
 
 
@@ -822,7 +831,7 @@ def scegli(m: Mondo, classi: tuple = CLASSI, solo_u1: bool = False) -> list[Merc
     return [mk for mk in m.mercati if mk.classe in classi and (mk.u1 or not solo_u1)]
 
 
-def valuta_curva(c: pd.Series) -> dict:
+def valuta_curva(c: pd.Series, prove: int = PROVE_DSR) -> dict:
     r = c.pct_change().dropna()
     rt = r.loc[INIZIO_TEST:].to_numpy()
     out = {"dev": misure(c, None, FINE_DEV), "test": misure(c, INIZIO_TEST, None), "tot": misure(c),
@@ -831,7 +840,7 @@ def valuta_curva(c: pd.Series) -> dict:
         sr = sharpe(rt)
         sk, ku = moments(rt)
         out.update(sharpe_test=sr * math.sqrt(252), psr_test=probabilistic_sharpe(sr, rt.size, sk, ku),
-                   dsr_test=deflated_sharpe(sr, rt.size, PROVE_DSR, sk, ku)[0])
+                   dsr_test=deflated_sharpe(sr, rt.size, prove, sk, ku)[0])
     else:
         out.update(sharpe_test=float("nan"), psr_test=float("nan"), dsr_test=float("nan"))
     return out
