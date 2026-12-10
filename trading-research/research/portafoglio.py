@@ -29,10 +29,24 @@ E. Misure, sul conto da 100 € in ordine vero (2007-2026, e solo 2018-2026): co
    caso (2.000) e anni per arrivare al conto che rende 2.000 € al mese, come giorni.py punto F (non per il lotto
    minimo, che dipende dalla grandezza del conto).
 
-    MT5_H1=/cartella/1h MT5_DATI=/cartella/1m FABBRICA_CACHE=/cartella/lavoro python -m research.portafoglio
+Aggiunto dopo gli studi research/ore.py e research/giorni_b.py, PRIMA di provare il paniere che ne viene:
+F. Il paniere grande: le 11 idee sopra, poi le idee che reggono nello studio delle ore (research/ore.py, la prova
+   corretta: 16) e quelle che reggono nello studio dei mercati con una barra al giorno (research/giorni_b.py: 8), in
+   quest'ordine e con le operazioni degli studi di origine (le idee della parte B delle ore solo dal 2019). Tutto come
+   nei punti A-E (pesi, gestioni, prove, misure), con queste differenze:
+   1. rischio a operazione dello 0,25, 0,5, 1, 1,5, 2 e 3% (le operazioni sono molte di più: l'1-5% di prima è
+      troppo); le curve del conto con lo 0,5, l'1 e il 2%, gli anni uno per uno con l'1%;
+   2. gli anni di verifica sono quelli di ogni idea: dal 2018, ma dal 2023 per le idee della parte B delle ore, che
+      sono state scelte sul 2019-2022;
+   3. lotto minimo: i mercati in yen (Nikkei, GBPJPY) passano in euro con USDJPY ed EURUSD del momento;
+   4. confronto con il paniere delle 11 idee, con gli stessi rischi (rischio fisso, tutti gli anni e solo quelli di
+      verifica).
+
+    MT5_H1=/cartella/1h MT5_DATI=/cartella/1m FABBRICA_CACHE=/cartella/lavoro python -m research.portafoglio [grande]
 
 FABBRICA_CACHE deve contenere i risultati di research.fabbrica (analisi.pkl) e di research.giorni
-(giorni_analisi.pkl).
+(giorni_analisi.pkl); per il paniere grande anche quelli di research.ore (ore_analisi.pkl) e di research.giorni_b
+(giorni_b_analisi.pkl).
 """
 from __future__ import annotations
 
