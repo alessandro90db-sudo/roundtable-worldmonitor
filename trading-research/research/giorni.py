@@ -45,6 +45,8 @@ E. Dati: per indici, oro, petrolio e platino il broker ha una sola barra al gior
 F. Gestione su tutta la storia (2007-2026) delle idee che reggono, una per una e tutte insieme: rischio fisso
    dell'1-35% con le operazioni sovrapposte, anno per anno; percorsi di 15 anni fatti di anni veri estratti a caso
    (2.000 percorsi); anni per arrivare al conto che rende 2.000 € al mese con la crescita dell'anno tipico.
+G. Swap del passato (aggiunto dopo i punti E-F): gli swap di oggi del broker spostati mese per mese con i tassi del
+   passato (data/tassi.csv), come nello studio largo. Tutta la prova (scelta, verifica, controlli) rifatta così.
 
     MT5_H1=/percorso/dei/file FABBRICA_CACHE=/cartella/di/lavoro python -m research.giorni
 """
@@ -60,7 +62,9 @@ import numpy as np
 import pandas as pd
 from numba import njit
 
+from data.fred import leggi as leggi_tassi
 from research import fabbrica as fb
+from research import largo as lg
 from research.mt5data import leggi_info, leggi_simbolo
 from research.simboli import Spec, specifiche
 
@@ -272,7 +276,22 @@ def piano(d: fb.Dati) -> dict:
     return {"i_in": i_in, "uscite": uscite}
 
 
-def esegui(d: fb.Dati, spec: Spec, pn: dict, d0: np.ndarray, tenuta: int, stop: float, target: float) -> dict:
+def spostamento(d: fb.Dati, nome: str, spec: Spec, tassi: pd.DataFrame | None = None) -> np.ndarray:
+    """Per ogni giorno: di quanto lo swap dei long (frazione annua del prezzo) era diverso da quello di oggi, con i
+    tassi del mese (data/tassi.csv, come research/largo.py punto 6); per gli short il contrario. Valute: differenza dei
+    tassi delle due valute; argento e altri: tasso della valuta del contratto. Senza il tasso: 0 (swap di oggi)."""
+    tassi = leggi_tassi() if tassi is None else tassi
+    mesi_g = pd.to_datetime(d.g_giorno * 86400, unit="s").to_period("M")
+    mesi = pd.period_range(mesi_g.min(), mesi_g.max(), freq="M")
+    valute = len(nome) == 6 and nome[3:] == spec.valuta and not nome.startswith(("XA", "XP"))
+    dl = lg.spostamento("valute" if valute else "metalli", False, spec.valuta, nome[:3], tassi, mesi, mesi[-1])
+    return pd.Series(dl, index=mesi).reindex(mesi_g).to_numpy(float)
+
+
+def esegui(d: fb.Dati, spec: Spec, pn: dict, d0: np.ndarray, tenuta: int, stop: float, target: float,
+           spost: np.ndarray | None = None) -> dict:
+    """Le operazioni di una variante. `spost`: lo spostamento dello swap giorno per giorno (swap del passato); senza,
+    gli swap di oggi per tutti gli anni."""
     i_in = np.where((pn["uscite"][tenuta] >= 0) & (d0 != 0), pn["i_in"], -1).astype(np.int64)
     i_out = np.where(pn["uscite"][tenuta] >= 0, pn["uscite"][tenuta], 0).astype(np.int64)
     sl = stop * d.V
@@ -284,7 +303,10 @@ def esegui(d: fb.Dati, spec: Spec, pn: dict, d0: np.ndarray, tenuta: int, stop: 
     k = np.flatnonzero(dd != 0)
     costo = d.spread[JI[k]]
     g_in, g_out = d.t[JI[k]] // fb.MIN_GIORNO, d.t[JX[k]] // fb.MIN_GIORNO
-    sw = swap_punti(spec, E[k], dd[k]) * notti(g_in, g_out, spec.swap_triplo)
+    nn = notti(g_in, g_out, spec.swap_triplo)
+    sw = swap_punti(spec, E[k], dd[k]) * nn
+    if spost is not None:
+        sw = sw + dd[k] * spost[np.searchsorted(d.g_giorno, g_in)] * E[k] / 365.0 * nn
     lordo = dd[k] * (X[k] - E[k])
     netto = lordo - costo + sw
     netto2 = lordo - 2 * costo + np.where(sw < 0, 2 * sw, sw)
@@ -310,12 +332,13 @@ def misure(op: dict) -> dict:
 
 
 def prova_mercato(args) -> pd.DataFrame:
-    nome, d_h1, cache = args
+    nome, d_h1, cache, storici = (*args, False)[:4]
     d, spec = carica(nome, d_h1, cache)
     if d.anno.min() > FINE_SVILUPPO - 3:
         return pd.DataFrame()
     s = segnali(d)
     pn = piano(d)
+    spost = spostamento(d, nome, spec) if storici else None
     righe = []
     for idea in idee():
         d0 = direzione(idea, s, d)
@@ -324,7 +347,7 @@ def prova_mercato(args) -> pd.DataFrame:
         for N in TENUTE:
             for st in STOP_V:
                 for tg in TARGET:
-                    op = esegui(d, spec, pn, d0, N, st, tg)
+                    op = esegui(d, spec, pn, d0, N, st, tg, spost)
                     if op["R"].size == 0:
                         continue
                     righe.append({"simbolo": nome, "famiglia": idea[0], "idea": idea, "tenuta": N, "stop": st,
@@ -402,9 +425,10 @@ def gestione(op: dict, nome: str, livelli: tuple = fb.RISCHI) -> dict:
 
 # ----------------------------------------------------------------------------- analisi e rapporto
 
-def operazioni_di(r: pd.Series, d_h1: Path, cache: Path) -> dict:
+def operazioni_di(r: pd.Series, d_h1: Path, cache: Path, storici: bool = False) -> dict:
     d, spec = carica(r["simbolo"], d_h1, cache)
-    return esegui(d, spec, piano(d), direzione(r["idea"], segnali(d), d), r["tenuta"], r["stop"], r["target"])
+    spost = spostamento(d, r["simbolo"], spec) if storici else None
+    return esegui(d, spec, piano(d), direzione(r["idea"], segnali(d), d), r["tenuta"], r["stop"], r["target"], spost)
 
 
 # ----------------------------------------------------------------------------- controlli (punto E)
@@ -499,25 +523,26 @@ def unisci(ops: list[dict]) -> dict:
     return {k: v[ordine] for k, v in tutto.items()}
 
 
-def analyse(tab: pd.DataFrame, d_h1: Path, cache: Path) -> dict:
+def analyse(tab: pd.DataFrame, d_h1: Path, cache: Path, storici: bool = False) -> dict:
     sc = scegli(tab)
     migliori = sc.sort_values("t_s", ascending=False).head(10)
     passate = sc[sc["passa"]].sort_values("t_v", ascending=False)
     gest = {}
     for _, r in pd.concat([migliori.head(3), passate.head(10)]).drop_duplicates("chiave").iterrows():
         nome = nomi_pubblici(d_h1).get(r["simbolo"], r["simbolo"])
-        gest[r["chiave"]] = gestione(operazioni_di(r, d_h1, cache), f"{nome}: {descrivi(r['idea'])}")
+        gest[r["chiave"]] = gestione(operazioni_di(r, d_h1, cache, storici), f"{nome}: {descrivi(r['idea'])}")
     port = None
     if len(passate) > 1:
-        ops = [operazioni_di(r, d_h1, cache) for _, r in passate.iterrows()]
+        ops = [operazioni_di(r, d_h1, cache, storici) for _, r in passate.iterrows()]
         tutto = {k: np.concatenate([o[k] for o in ops]) for k in ("t_in", "t_out", "R", "E", "sl", "anno")}
         port = gestione(tutto, f"tutte le {len(passate)} idee che passano insieme")
     passate = passate.copy()
     ops = {}
     for i, r in passate.iterrows():
         d, spec = carica(r["simbolo"], d_h1, cache)
+        spost = spostamento(d, r["simbolo"], spec) if storici else None
         ops[r["chiave"]] = op = esegui(d, spec, piano(d), direzione(r["idea"], segnali(d), d), r["tenuta"], r["stop"],
-                                      r["target"])
+                                      r["target"], spost)
         for k, x in contro_il_mercato(r["idea"], d, op).items():
             passate.at[i, k] = x
     passate["giudizio"] = [giudizio(r) for _, r in passate.iterrows()] if len(passate) else []
@@ -591,6 +616,18 @@ def report(res: dict) -> str:
                          f"con {fb._art('il', f)} a operazione:** anno tipico {fb._var(r['anno_tipico'])}, anno "
                          f"peggiore {fb._var(r['anno_peggiore'])}, calo massimo {fb._p(r['calo'])}; 2.000 € al mese "
                          f"in {fb._anni(r['anni_stipendio'])} anni.")
+    st = res.get("storici")
+    if st and "giudizio" in st["passate"]:
+        cs = st["passate"]["giudizio"].value_counts()
+        riga = (f"- **Con gli swap del passato** (tassi di allora, punto 6) passano {len(st['passate'])} idee e ne "
+                f"reggono {cs.get('regge', 0)}")
+        g = st.get("lunghe", {}).get("insieme")
+        if g is not None and 0.02 in set(g["tab"]["rischio"]):
+            r = g["tab"].set_index("rischio").loc[0.02]
+            riga += (f"; insieme, con il 2% a operazione: anno tipico {fb._var(r['anno_tipico'])}, anno peggiore "
+                     f"{fb._var(r['anno_peggiore'])}, calo massimo {fb._p(r['calo'])}; 2.000 € al mese in "
+                     f"{fb._anni(r['anni_stipendio'])} anni")
+        L.append(riga + ".")
     L.append("")
     L.append("## 1. Per famiglia\n")
     fam = sc.groupby("famiglia").agg(idee=("t_s", "size"), t_s=("t_s", "mean"), t_v=("t_v", "mean"),
@@ -659,24 +696,47 @@ def report(res: dict) -> str:
                      f"{fb._n(g['media'], 2, True)} R, t = {fb._ft(g['t'])}.\n")
             L += fb._tab_lunga(g)
             L.append("")
+    st = res.get("storici")
+    if st:
+        L.append("## 6. Con gli swap del passato\n")
+        L.append("Gli swap di oggi valgono per tutti gli anni solo per comodità: negli anni passati i tassi erano "
+                 "diversi. Rifatta tutta la prova con gli swap spostati mese per mese con i tassi del passato.\n")
+        p = st["passate"]
+        conta = p["giudizio"].value_counts() if len(p) else pd.Series(dtype=int)
+        L.append(f"Passano {len(p)} idee; {conta.get('spinta del mercato', 0)} sono la spinta del mercato, "
+                 f"{conta.get('debole nel 2007-2017', 0)} erano deboli nel 2007-2017, **{conta.get('regge', 0)} "
+                 f"reggono**:\n")
+        L.append("| Mercato | Idea | Uscita | t 2007-2017 | t 2018-2026 |")
+        L.append("|---|---|---|---:|---:|")
+        for _, r in p[p["giudizio"] == "regge"].iterrows():
+            L.append(f"| {nm(r['simbolo'])} | {descrivi(r['idea'])} | {_uscita(r)} | {fb._ft(r['t_s'])} | "
+                     f"{fb._ft(r['t_v'])} |")
+        g = st.get("lunghe", {}).get("insieme")
+        if g is not None:
+            L.append(f"\n**{g['nome']}** (swap del passato): {fb._n(g['n'])} operazioni ({fb._n(g['per_anno'])} "
+                     f"l'anno), in media {fb._n(g['media'], 2, True)} R, t = {fb._ft(g['t'])}.\n")
+            L += fb._tab_lunga(g)
+        L.append("")
     return "\n".join(L)
 
 
 def main(cache: Path | None = None, d_h1: Path | None = None, processi: int = 4) -> dict:
     cache = Path(cache or os.environ.get("FABBRICA_CACHE", RADICE / "data" / "raw" / "fabbrica"))
     d_h1 = Path(d_h1 or cartella_h1())
-    f = cache / "giorni.pkl"
-    if f.exists():
-        tab = pd.read_pickle(f)
-    else:
+    tabelle = {}
+    for storici, f in ((False, cache / "giorni.pkl"), (True, cache / "giorni_storici.pkl")):
+        if f.exists():
+            tabelle[storici] = pd.read_pickle(f)
+            continue
         nomi = mercati(leggi_info(d_h1))
         for n in nomi:
             carica(n, d_h1, cache)
         with Pool(processi) as p:
-            parti = p.map(prova_mercato, [(n, d_h1, cache) for n in nomi], chunksize=1)
-        tab = pd.concat([x for x in parti if len(x)], ignore_index=True)
+            parti = p.map(prova_mercato, [(n, d_h1, cache, storici) for n in nomi], chunksize=1)
+        tabelle[storici] = tab = pd.concat([x for x in parti if len(x)], ignore_index=True)
         tab.to_pickle(f)
-    res = analyse(tab, d_h1, cache)
+    res = analyse(tabelle[False], d_h1, cache)
+    res["storici"] = {k: v for k, v in analyse(tabelle[True], d_h1, cache, True).items() if k != "tab"}
     with open(cache / "giorni_analisi.pkl", "wb") as fh:
         pickle.dump({k: v for k, v in res.items() if k != "tab"}, fh)
     RESULTS.mkdir(exist_ok=True)

@@ -134,3 +134,20 @@ def test_fattori_annui_e_gestione_lunga():
     r = lunga["tab"].iloc[0]
     assert r["fine"] == pytest.approx(99.0) and r["anno_peggiore"] == pytest.approx(0.9)
     assert lunga["per_anno"] == 2                      # due operazioni in un anno di storia
+
+
+def test_swap_del_passato():
+    # gennaio: differenza dei tassi 2 punti più alta di oggi (febbraio): i long incassano il 2% l'anno in più
+    tassi = pd.DataFrame({"USD": [5.0, 3.0], "JPY": [0.0, 0.0]}, index=pd.PeriodIndex(["2024-01", "2024-02"], freq="M"))
+    barre = [(10000, 10100, 9900, 10000)] * 40
+    d = _giorni(barre)
+    spec = Spec("USDJPY", "USDJPY", "prova", 0.01, 100.0, "JPY", 0.01, 0.01, 1, 0.0, 0.0, 3, np.full(24, 10.0), 10.0)
+    sp = gi.spostamento(d, "USDJPY", spec, tassi)
+    gennaio = pd.to_datetime(d.g_giorno * 86400, unit="s").month == 1
+    assert sp[gennaio] == pytest.approx(0.02) and sp[~gennaio] == pytest.approx(0.0)
+    d0 = np.zeros(d.g_giorno.size, np.int64)
+    d0[20] = 1                                          # lunedì 29/1/2024, una notte
+    d0[21] = -1                                         # martedì 30/1/2024, una notte
+    op = gi.esegui(d, spec, gi.piano(d), d0, 1, 1.0, 0, sp)
+    notte = 0.02 * 10000 / 365
+    assert op["R"] == pytest.approx([(0 - 10 + notte) / 200, (0 - 10 - notte) / 200])

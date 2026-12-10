@@ -308,6 +308,21 @@ backtest ed esperimenti su dati reali (oro e cripto, archivio pubblico di Binanc
     - Regole all'inizio di [`research/fabbrica.py`](research/fabbrica.py)
       ([grafico](results/fabbrica.png)).
 
+25. **Operazioni di più giorni: una decina di idee reggono, insieme fanno circa +60-80%
+    l'anno con il 2% a operazione.** 874 idee (76.590 varianti) da 1 a 10 giorni: RSI a 2
+    giorni, IBS, serie di chiusure, rotture dei massimi e minimi, giorni forti, giorni della
+    settimana, fine mese. Barre da 1 ora dal 2007 (per indici, oro e petrolio il broker ha una
+    sola barra al giorno fino al 2018, quindi restano valute e argento). Scelta sul
+    2007-2017, verifica sul 2018-2026.
+    - Passano 22 idee (per fortuna circa 12): 9 sono solo la spinta del mercato, 3 erano
+      deboli prima, **10 reggono**: 9 comprano USDJPY, USDSEK, USDCAD, USDZAR o GBPUSD dopo
+      un calo, o vendono EURGBP dopo un rialzo; una segue i giorni forti di USDCHF.
+    - Insieme fanno circa 280 operazioni l'anno: **con il 2% a operazione anno tipico +82%,
+      anno peggiore −30%, calo massimo 67%, 2.000 € al mese in circa 11 anni**.
+    - Con gli swap del passato (tassi di allora) ne reggono 9: anno tipico +62%, calo massimo
+      65%, 2.000 € al mese in circa 14 anni.
+    - Regole all'inizio di [`research/giorni.py`](research/giorni.py).
+
 Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 [`results/trend_carry.md`](results/trend_carry.md),
 [`results/funding_carry.md`](results/funding_carry.md),
@@ -331,7 +346,8 @@ Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 [`results/simboli.md`](results/simboli.md),
 [`results/largo.md`](results/largo.md),
 [`results/carry.md`](results/carry.md),
-[`results/fabbrica.md`](results/fabbrica.md).
+[`results/fabbrica.md`](results/fabbrica.md),
+[`results/giorni.md`](results/giorni.md).
 
 ![passaggio vs edge](results/propsim_pass_vs_edge.png)
 
@@ -341,18 +357,18 @@ Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 |---|---|
 | `propsim/` | Simulatore Monte Carlo di challenge e conti finanziati, a singoli trade o con i rendimenti giornalieri di una strategia (`portfolio.py`). Gestisce floor statico, trailing di fine giornata o intraday (con MFE dei trade), perdita giornaliera, giorni minimi, consistenza, payout, split, fee, abbonamenti e attivazione. È verificato contro i risultati teorici. |
 | `validation/` | Dice se un backtest prova qualcosa: PSR, **Deflated Sharpe** (corregge per il numero di varianti provate), track record minimo, PBO/CSCV, bootstrap a blocchi e drawdown Monte Carlo. Include un lettore di CSV e degli export "Deals/Affari" di MT5. `oos_monitor` traccia le rette PROMUOVI/FERMA del test sequenziale (SPRT) per il periodo dopo il sigillo. |
-| `research/` | Esperimenti sull'oro (ingressi casuali, regimi, progressione dei lotti, ipotesi intraday), trend following giornaliero, straddle sulle notizie, target piccolo tick per tick (`small_tp.py`), modi per controbilanciare le operazioni mai chiuse (`recovery.py`), regole di ingresso per il target piccolo (`ingressi.py`), il trend come allarme per il target piccolo (`allerta.py`), le correzioni passo per passo del target piccolo (`correzioni.py`), il blocco giornaliero sul target piccolo (`blocco.py`), la copertura con lotto doppio delle operazioni in perdita (`copertura.py`), la pausa oraria sul target piccolo (`fasce.py`), piccole senza stop e trend sullo stesso conto con lotti che crescono (`combinata.py`), i prelievi ogni mese sulle stesse prove (`prelievi.py`), il target piccolo e il trend sui 16 simboli del broker con spread e swap veri (`simboli.py`), l'EA su 38 mercati con barre da 1 ora dal 2007 e regole fissate prima dei dati (`largo.py`), il carry delle valute con gli stessi dati (`carry.py`), 4.500 idee sui 16 simboli con gestione aggressiva e i controlli sul primo prezzo e sul passato (`fabbrica.py`), le aperture forti dei 16 titoli americani di un video (`aperture.py`: regole fissate, si aspettano i dati), la versione Python di riferimento della logica dell'EA (`trend_portfolio.py`) e il lettore dei file salvati in MT5 dallo script di esportazione (`mt5data.py`). |
+| `research/` | Esperimenti sull'oro (ingressi casuali, regimi, progressione dei lotti, ipotesi intraday), trend following giornaliero, straddle sulle notizie, target piccolo tick per tick (`small_tp.py`), modi per controbilanciare le operazioni mai chiuse (`recovery.py`), regole di ingresso per il target piccolo (`ingressi.py`), il trend come allarme per il target piccolo (`allerta.py`), le correzioni passo per passo del target piccolo (`correzioni.py`), il blocco giornaliero sul target piccolo (`blocco.py`), la copertura con lotto doppio delle operazioni in perdita (`copertura.py`), la pausa oraria sul target piccolo (`fasce.py`), piccole senza stop e trend sullo stesso conto con lotti che crescono (`combinata.py`), i prelievi ogni mese sulle stesse prove (`prelievi.py`), il target piccolo e il trend sui 16 simboli del broker con spread e swap veri (`simboli.py`), l'EA su 38 mercati con barre da 1 ora dal 2007 e regole fissate prima dei dati (`largo.py`), il carry delle valute con gli stessi dati (`carry.py`), 4.500 idee sui 16 simboli con gestione aggressiva e i controlli sul primo prezzo e sul passato (`fabbrica.py`), 874 idee di più giorni sulle valute dal 2007 (`giorni.py`), le aperture forti dei 16 titoli americani di un video (`aperture.py`: regole fissate, si aspettano i dati), la versione Python di riferimento della logica dell'EA (`trend_portfolio.py`) e il lettore dei file salvati in MT5 dallo script di esportazione (`mt5data.py`). |
 | `mt5/` | **EA per MetaTrader 5** `TrendPortfolio_PropGuard.mq5`: portafoglio trend following multi-strumento con volatilità obiettivo e protezione delle regole prop. Guida in italiano in [`mt5/LEGGIMI.md`](mt5/LEGGIMI.md). C'è anche `TargetPiccolo_Ritracciamento.mq5` (target piccolo con chiusura delle perdenti sul rimbalzo, solo per prove in demo; guida in [`mt5/LEGGIMI_TargetPiccolo.md`](mt5/LEGGIMI_TargetPiccolo.md)) e lo script `EsportaDati.mq5`, che salva i prezzi (barre da 1 minuto, 1 ora o 1 giorno) e i costi veri dei simboli scritti in un elenco; la prima esportazione (16 simboli, barre da 1 minuto) è usata nel punto 21, la seconda (barre da 1 ora dal 2007) servirà al punto 22 (guida in [`mt5/LEGGIMI_EsportaDati.md`](mt5/LEGGIMI_EsportaDati.md)). Lo script `EsportaSecondi.mq5` ricava dai tick le barre da 1 secondo di un simbolo, per studiare lo scalping di pochi secondi (guida in [`mt5/LEGGIMI_EsportaSecondi.md`](mt5/LEGGIMI_EsportaSecondi.md)). In `mt5/tools/` ci sono il controllo di sintassi con g++, due mini-simulatori che eseguono la logica degli EA e la confrontano con Python, e un finto terminale che controlla i file scritti dallo script di esportazione. |
 | `data/` | Downloader dell'archivio pubblico Binance (`data.binance.vision`): candele, funding e tick (scambi aggregati). `fred.py` scarica i tassi d'interesse storici dall'archivio pubblico FRED e scrive `tassi.csv`, l'unico file di dati nel repository (serve al punto 22). Gli altri dati scaricati non vengono versionati. |
 | `results/` | Tabelle e grafici generati. |
-| `tests/` | 193 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); gli EA hanno la stessa logica della versione Python (quello del target piccolo operazione per operazione) e le protezioni funzionano. |
+| `tests/` | 205 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); gli EA hanno la stessa logica della versione Python (quello del target piccolo operazione per operazione) e le protezioni funzionano. |
 
 ## Uso
 
 ```bash
 cd trading-research
 pip install -r requirements.txt
-python -m pytest                                   # 193 test
+python -m pytest                                   # 205 test
 
 # dati (oro: PAXG e XAUUSDT perpetual; cripto giornaliere)
 python -m data.binance --market um   --symbol XAUUSDT  --interval 1m --start 2025-12 --end 2026-11
@@ -382,6 +398,7 @@ python -m data.fred                                 # tassi d'interesse storici 
 MT5_H1=/cartella/dei/file python -m research.largo  # EA su 38 mercati, barre da 1 ora -> results/largo.md
 MT5_H1=/cartella/dei/file python -m research.carry  # carry delle valute, stessi dati -> results/carry.md
 MT5_DATI=/cartella/1m FABBRICA_CACHE=/cartella/lavoro MT5_H1=/cartella/1h python -m research.fabbrica  # 4.500 idee -> results/fabbrica.md
+FABBRICA_CACHE=/cartella/lavoro MT5_H1=/cartella/1h python -m research.giorni  # 874 idee di più giorni -> results/giorni.md
 MT5_AZIONI=/cartella/dei/file python -m research.aperture  # aperture forti dei 16 titoli -> results/aperture.md
 python mt5/tools/ea_ritracciamento_test.py         # EA target piccolo vs Python, operazione per operazione
 python mt5/tools/esporta_test.py                   # script EsportaDati nel finto terminale: file identici ai dati

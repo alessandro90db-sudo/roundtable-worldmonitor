@@ -10,6 +10,7 @@ Seconda parte della fabbrica di strategie: operazioni da 1 a 10 giorni sui 42 me
 - **Delle 22 idee che passano, 9 sono solo la spinta del mercato** (comprano o vendono sempre e perdono negli anni in cui il mercato va contro), 3 erano deboli nel 2007-2017 e **10 reggono**.
 - **Le idee che reggono, tutte insieme (282 operazioni l'anno), con l'1% a operazione:** anno tipico +40%, anno peggiore -11%, calo massimo 39%; 2.000 € al mese in più di 15 anni.
 - **Le idee che reggono, tutte insieme (282 operazioni l'anno), con il 2% a operazione:** anno tipico +82%, anno peggiore -30%, calo massimo 67%; 2.000 € al mese in 11 anni.
+- **Con gli swap del passato** (tassi di allora, punto 6) passano 22 idee e ne reggono 9; insieme, con il 2% a operazione: anno tipico +62%, anno peggiore -32%, calo massimo 65%; 2.000 € al mese in 14 anni.
 
 ## 1. Per famiglia
 
@@ -225,4 +226,33 @@ Per ogni idea il rischio che fa crescere di più dopo 5 anni senza azzerare più
 | 5% | 370,3 milioni € | 99% | -87% | +157% | 5 su 20 | 4.712 € | 24.449 € | 7 (ci arriva il 90% dei percorsi) | 2% |
 | 10% | 0 € (conto azzerato) | 100% | -100% | -91% | 12 su 20 | 0 € (conto azzerato) | - | - | 100% |
 | 20% | 0 € (conto azzerato) | 100% | -100% | -100% | 20 su 20 | 0 € (conto azzerato) | - | - | 100% |
+| 35% | 0 € (conto azzerato) | 100% | -100% | -100% | 20 su 20 | 0 € (conto azzerato) | - | - | 100% |
+
+## 6. Con gli swap del passato
+
+Gli swap di oggi valgono per tutti gli anni solo per comodità: negli anni passati i tassi erano diversi. Rifatta tutta la prova con gli swap spostati mese per mese con i tassi del passato.
+
+Passano 22 idee; 7 sono la spinta del mercato, 6 erano deboli nel 2007-2017, **9 reggono**:
+
+| Mercato | Idea | Uscita | t 2007-2017 | t 2018-2026 |
+|---|---|---|---:|---:|
+| EURGBP | chiusura al massimo/minimo di 10 giorni, contro, solo sell | stop 2,0 escursioni, target 1 volte lo stop, chiusura dopo 5 giorni | +1,5 | +3,7 |
+| USDJPY | chiusura al massimo/minimo di 20 giorni, contro, solo buy | stop 2,0 escursioni, target 2 volte lo stop, chiusura dopo 5 giorni | +3,2 | +2,7 |
+| USDJPY | RSI a 2 giorni (sotto 10 buy, sopra 90 sell), solo buy | stop 1,0 escursioni, target 1 volte lo stop, chiusura dopo 10 giorni | +2,5 | +2,7 |
+| USDCAD | dopo 3 chiusure di fila contro, solo buy | stop 2,0 escursioni, target 1 volte lo stop, chiusura dopo 1 giorno | +1,0 | +2,4 |
+| USDSEK | RSI a 2 giorni (sotto 10 buy, sopra 90 sell), solo buy | stop 2,0 escursioni, target 2 volte lo stop, chiusura dopo 10 giorni | +3,4 | +2,3 |
+| USDJPY | chiusura al massimo/minimo di 10 giorni, contro, solo buy | stop 2,0 escursioni, nessun target, chiusura dopo 5 giorni | +2,3 | +2,3 |
+| USDZAR | RSI2 solo buy, sopra la media di 200 giorni | stop 0,5 escursioni, target 1 volte lo stop, chiusura dopo 3 giorni | +2,4 | +2,2 |
+| GBPUSD | RSI2 solo buy, sopra la media di 200 giorni | stop 1,0 escursioni, target 2 volte lo stop, chiusura dopo 1 giorno | +1,3 | +2,0 |
+| USDCHF | dopo un giorno forte, a favore | stop 0,5 escursioni, target 2 volte lo stop, chiusura dopo 3 giorni | +1,8 | +2,0 |
+
+**le 9 idee che reggono, insieme** (swap del passato): 5.044 operazioni (254 l'anno), in media +0,11 R, t = +9,3.
+
+| Rischio per operazione | 100 € dal 2007 a oggi | Calo massimo | Anno peggiore | Anno tipico | Anni in perdita | Dopo 5 anni (a metà dei casi) | Conto che rende 2.000 € al mese | Anni per arrivarci da 100 € | Conti azzerati in 15 anni |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1% | 18.200 € | 38% | -14% | +30% | 3 su 20 | 373 € | 91.506 € | più di 15 (ci arriva meno dell'1% dei percorsi) | 0% |
+| 2% | 1,2 milioni € | 65% | -32% | +62% | 4 su 20 | 1.123 € | 48.471 € | 14 (ci arriva il 70% dei percorsi) | 0% |
+| 5% | 310,5 milioni € | 99% | -87% | +163% | 5 su 20 | 5.059 € | 23.793 € | 7 (ci arriva il 91% dei percorsi) | 1% |
+| 10% | 0 € (conto azzerato) | 100% | -100% | -51% | 11 su 20 | 0 € (conto azzerato) | - | - | 100% |
+| 20% | 0 € (conto azzerato) | 100% | -100% | -100% | 19 su 20 | 0 € (conto azzerato) | - | - | 100% |
 | 35% | 0 € (conto azzerato) | 100% | -100% | -100% | 20 su 20 | 0 € (conto azzerato) | - | - | 100% |
