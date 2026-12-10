@@ -289,9 +289,9 @@ def spostamento(d: fb.Dati, nome: str, spec: Spec, tassi: pd.DataFrame | None = 
 
 
 def esegui(d: fb.Dati, spec: Spec, pn: dict, d0: np.ndarray, tenuta: int, stop: float, target: float,
-           spost: np.ndarray | None = None) -> dict:
+           spost: np.ndarray | None = None, pessimista: bool = False, costo_uscita: bool = False) -> dict:
     """Le operazioni di una variante. `spost`: lo spostamento dello swap giorno per giorno (swap del passato); senza,
-    gli swap di oggi per tutti gli anni."""
+    gli swap di oggi per tutti gli anni. `pessimista` e `costo_uscita`: come in fabbrica.simula e fabbrica.esegui."""
     i_in = np.where((pn["uscite"][tenuta] >= 0) & (d0 != 0), pn["i_in"], -1).astype(np.int64)
     i_out = np.where(pn["uscite"][tenuta] >= 0, pn["uscite"][tenuta], 0).astype(np.int64)
     sl = stop * d.V
@@ -299,9 +299,9 @@ def esegui(d: fb.Dati, spec: Spec, pn: dict, d0: np.ndarray, tenuta: int, stop: 
     sl = np.where(np.isfinite(sl) & (sl >= fb.MIN_STOP_SPREAD * sp), sl, 0.0)
     n = i_in.size
     dd, E, X, JI, JX, ES = fb.simula(d.t, d.o, d.h, d.l, d.c, i_in, i_in + 1, i_out, np.ones(n, bool), 0,
-                                     d0.astype(np.int64), np.zeros(n), np.zeros(n), sl, target * sl, 0, 0)
+                                     d0.astype(np.int64), np.zeros(n), np.zeros(n), sl, target * sl, 0, 0, pessimista)
     k = np.flatnonzero(dd != 0)
-    costo = d.spread[JI[k]]
+    costo = np.where(dd[k] < 0, d.spread[JX[k]], d.spread[JI[k]]) if costo_uscita else d.spread[JI[k]]
     g_in, g_out = d.t[JI[k]] // fb.MIN_GIORNO, d.t[JX[k]] // fb.MIN_GIORNO
     nn = notti(g_in, g_out, spec.swap_triplo)
     sw = swap_punti(spec, E[k], dd[k]) * nn
@@ -311,7 +311,7 @@ def esegui(d: fb.Dati, spec: Spec, pn: dict, d0: np.ndarray, tenuta: int, stop: 
     netto = lordo - costo + sw
     netto2 = lordo - 2 * costo + np.where(sw < 0, 2 * sw, sw)
     return {"giorno": d.g_giorno[k], "anno": d.anno[k], "t_in": d.t[JI[k]], "t_out": d.t[JX[k]], "dir": dd[k],
-            "E": E[k], "X": X[k], "sl": sl[k], "costo": costo - sw, "lordo": lordo,
+            "E": E[k], "X": X[k], "sl": sl[k], "costo": costo - sw, "lordo": lordo, "swap": sw,
             "R": netto / sl[k], "R2": netto2 / sl[k], "esito": ES[k]}
 
 

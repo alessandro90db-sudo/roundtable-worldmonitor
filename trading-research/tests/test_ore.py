@@ -23,8 +23,9 @@ def _ore(giorni, barre_per_giorno, inizio_ora=0, prezzo=10000.0, spread=1.0):
 
 def test_idee():
     tutte = ore.idee()
-    assert len(tutte) == len(set(tutte)) == 21 * 10 + 7 * 3 * 2 + 3 * 3 * 2
-    assert not any(i[0] == "orario" and i[1] < 120 for i in tutte)          # niente 00:00 e 01:00
+    assert len(tutte) == len(set(tutte)) == 20 * 10 + 7 * 3 * 2 + 3 * 3 * 2
+    assert not any(i[0] == "orario" and i[1] < 180 for i in tutte)          # niente ingressi prima delle 03:00
+    assert all(i[3][0] >= 180 for i in tutte if i[0] == "estremo")
     for i in tutte:
         assert ore.descrivi(i) != str(i)
     assert len(ore.uscite("orario")) == 60 and len(ore.uscite("rottura")) == 90
@@ -52,7 +53,7 @@ def test_fascia_tokyo_e_giorno_prima():
     assert d.t[ing.i_in[2]] % 1440 == 300 and d.t[ing.i_fine[2]] % 1440 == 600
     assert ing.modo == 1 and ore.ingresso(d, ("finta", "Tokyo 02-05", 1)).modo == 2
     ie = ore.ingresso(d, ("rottura", "giorno prima", 0))
-    assert d.t[ie.i_in[1]] % 1440 == 120                  # ordini dalle 02:00, non dalla riapertura
+    assert d.t[ie.i_in[1]] % 1440 == 180                  # ordini dalle 03:00, dopo la riapertura
     assert ie.i_in[0] == -1                               # il primo giorno non ha un giorno prima
 
 
@@ -102,3 +103,49 @@ def test_giudizio():
     assert ore.giudizio(r) == "debole nella scelta"
     assert ore.giudizio(pd.Series({"idea": ("orario", 600, "pro", "ieri"), "t_s": 2.0, "r_anni_contro": np.nan,
                                    "t_v_pessimista": 1.5})) == "regge"
+
+
+def test_fine_giornata_alle_23():
+    d = _ore(pd.bdate_range("2024-01-01", periods=2), 24)
+    i, aperta = ore.fine_giornata(d)
+    assert aperta.all() and all(d.t[i] % 1440 == 23 * 60)                # apertura della barra delle 23:00
+    corto = _ore(pd.bdate_range("2024-01-01", periods=2), 18, inizio_ora=2)   # ultima barra alle 19:00
+    i, aperta = ore.fine_giornata(corto)
+    assert not aperta.any() and all(corto.t[i] % 1440 == 19 * 60)          # chiusura dell'ultima barra
+
+
+def test_costo_uscita_in_esegui():
+    sp = np.full(24, 1.0)
+    sp[23] = 5.0
+    d0 = _ore(pd.bdate_range("2024-01-01", periods=30), 24)
+    d = fb.costruisci("X", 0.01, d0.t, d0.o, d0.h, d0.l, d0.c, sp, minuti_barra=60)
+    fine = ore.fine_giornata(d)
+    for lato, atteso in (("buy", 1.0), ("sell", 5.0)):
+        ing = fb.ingresso(d, ("orario", 22 * 60, lato))
+        op = fb.esegui(d, ing, ("V", 1.0), 0, 0, fine, costo_uscita=True)
+        assert op["R"].size > 0 and np.all(op["t_out"] % 1440 == 23 * 60)
+        assert op["costo"] == pytest.approx(np.full(op["R"].size, atteso))
+        vecchio = fb.esegui(d, ing, ("V", 1.0), 0, 0, fine)
+        assert vecchio["costo"] == pytest.approx(np.full(op["R"].size, 1.0))
+
+
+def test_riapertura():
+    d = _ore(pd.bdate_range("2012-01-02", periods=10), 24)
+    k = (d.t % 1440) // 60 == 23
+    d.c[k] -= 3.0                                         # la barra delle 23:00 scende di 3 punti
+    sp = np.full(24, 1.5)
+    r = ore.riapertura(d, sp)
+    assert r[23] == pytest.approx(-2.0) and r[22] == pytest.approx(0.0)
+
+
+def test_insieme_con_i_pesi():
+    anni = np.repeat(np.arange(2010, 2020), 12)
+    t = np.arange(anni.size) * 1440 * 30
+    R = np.tile([1.0, -0.5, 0.8, -0.4], anni.size // 4)
+    base = {"giorno": t // 1440, "anno": anni, "t_in": t, "t_out": t + 60, "E": np.full(R.size, 10000.0),
+            "sl": np.full(R.size, 100.0), "R": R, "R2": R - 0.1}
+    altra = {**base, "t_in": t + 120, "t_out": t + 180, "R": -R}             # va al contrario: un altro gruppo
+    lunga, n_g = ore.insieme([base, dict(base)])
+    assert n_g == 1 and lunga["media"] == pytest.approx(R.mean() / 2)        # due copie: un gruppo, metà rischio
+    lunga, n_g = ore.insieme([base, altra])
+    assert n_g == 2

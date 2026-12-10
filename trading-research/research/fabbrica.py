@@ -594,8 +594,10 @@ def nome_stop(s: tuple) -> str:
 
 
 def esegui(d: Dati, ing: Ingresso, stop: tuple, target: float, durata: int, fine: tuple | None = None,
-           pessimista: bool = False) -> dict:
-    """Le operazioni di una variante: un dizionario di array (una riga per operazione). `pessimista`: vedi simula."""
+           pessimista: bool = False, costo_uscita: bool = False) -> dict:
+    """Le operazioni di una variante: un dizionario di array (una riga per operazione). `pessimista`: vedi simula.
+    `costo_uscita`: le vendite pagano lo spread dell'ora di uscita (le barre sono fatte col bid: chi compra paga lo
+    spread all'ingresso, chi vende quando ricompra all'ask); senza, tutte pagano quello dell'ora di ingresso."""
     tipo, x = stop
     sl = x * (d.V if tipo == "V" else ing.F)
     sp = d.spread[np.maximum(ing.i_in, 0)]
@@ -605,7 +607,7 @@ def esegui(d: Dati, ing: Ingresso, stop: tuple, target: float, durata: int, fine
     dd, E, X, JI, JX, ES = simula(d.t, d.o, d.h, d.l, d.c, ing.i_in, ing.i_fine, i_out, aperta, ing.modo, ing.d0,
                                   ing.su, ing.giu, sl, tp, ing.solo, int(durata), pessimista)
     k = np.flatnonzero(dd != 0)
-    costo = d.spread[JI[k]]
+    costo = np.where(dd[k] < 0, d.spread[JX[k]], d.spread[JI[k]]) if costo_uscita else d.spread[JI[k]]
     lordo = dd[k] * (X[k] - E[k])
     return {"giorno": d.g_giorno[k], "anno": d.anno[k], "t_in": d.t[JI[k]], "t_out": d.t[JX[k]], "dir": dd[k],
             "E": E[k], "X": X[k], "sl": sl[k], "costo": costo, "lordo": lordo,

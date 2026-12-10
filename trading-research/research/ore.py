@@ -42,6 +42,22 @@ E. Le idee che reggono, tutte insieme negli anni della loro prova: come giorni.p
    operazioni sovrapposte, percorsi di 15 anni fatti di anni veri). L'aggiunta al paniere (research/portafoglio.py)
    viene dopo.
 
+Correzioni dopo la prima prova (passavano 191 idee e ne reggevano 76, quasi tutte vendite chiuse a fine giornata).
+Tutta la prova, scelta e verifica, è rifatta con queste correzioni:
+F. Fine giornata: sulle barre da 1 ora non c'è la barra delle 23:30 e si usciva alla chiusura della barra delle 23:00,
+   cioè alle 23:59, quando lo spread si allarga per il cambio di giornata: nella barra delle 23:00 il prezzo delle
+   barre (il bid) scende in media di 1-3 spread e dopo la mezzanotte risale, in tutti i periodi. Ora si esce
+   all'apertura della barra delle 23:00 (se il mercato chiude prima, alla chiusura della sua ultima barra, come prima).
+G. Costo delle vendite: chi compra paga lo spread all'ingresso, chi vende quando ricompra (all'ask). Ora le vendite
+   pagano lo spread medio di oggi dell'ora di uscita (prima quello dell'ora di ingresso).
+H. Riapertura: in alcune valute il bid sale ancora di 1-2 spread nella barra delle 02:00 (al primo prezzo dell'ora lo
+   spread è ancora largo). Niente ingressi prima delle 03:00: orari dalle 03:00 alle 22:00 (20 ore), ordini sul giorno
+   prima dalle 03:00, movimenti forti nella fascia 03-22 invece di 02-22.
+I. Punto E: molte idee sono la stessa scommessa a ore diverse (per esempio sempre sell sullo stesso mercato alle
+   10:00, alle 12:00, alle 13:00...) e insieme diventano una puntata sola enorme. Ora insieme con i pesi del paniere
+   (research/portafoglio.py punto B): le idee con gli R mensili correlati oltre 0,5 fanno un gruppo e ognuna rischia
+   1/n.
+
     MT5_H1=/cartella/1h FABBRICA_CACHE=/cartella/lavoro python -m research.ore
 """
 from __future__ import annotations
@@ -56,6 +72,7 @@ import pandas as pd
 
 from research import fabbrica as fb
 from research import giorni as gi
+from research import portafoglio as pf
 from research.mt5data import leggi_info
 
 RADICE = Path(__file__).resolve().parents[1]
@@ -64,7 +81,7 @@ PARTI = {"A": {"scelta": (2007, 2017), "verifica": tuple(range(2018, 2027)), "mi
          "B": {"scelta": (2019, 2022), "verifica": (2023, 2024, 2025, 2026), "min_anni": 3}}
 BARRE_A = 20.0
 BARRE_B = 8.0
-ORE = tuple(range(2 * 60, 22 * 60 + 1, 60))
+ORE = tuple(range(3 * 60, 22 * 60 + 1, 60))        # punto H: dalle 03:00 (nella prima prova dalle 02:00)
 RIFERIMENTI = ("ieri", "apertura", 60, 240)
 FASCE = (                                   # nome, inizio, fine, fine degli ordini (minuti del server)
     ("notte asiatica 01-09", 60, 540, 780),
@@ -74,9 +91,11 @@ FASCE = (                                   # nome, inizio, fine, fine degli ord
     ("Europa 10-12", 600, 720, 960),
     ("New York 15-17", 900, 1020, 1260),
 )
-IERI = ("giorno prima", 120, -1, 1320)      # massimo e minimo di ieri, ordini dalle 02:00 alle 22:00
+IERI = ("giorno prima", 180, -1, 1320)      # massimo e minimo di ieri, ordini dalle 03:00 alle 22:00 (punto H)
 ESTREMI_K = (0.20, 0.35, 0.50)
-ESTREMI_FASCE = ((120, 1320), (600, 900), (900, 1260))
+ESTREMI_FASCE = ((180, 1320), (600, 900), (900, 1260))      # punto H: 03-22 (nella prima prova 02-22)
+ORA_FINE = 23 * 60                          # punto F: uscita all'apertura della barra delle 23:00
+PRIMA_PROVA = {"passano": 191, "reggono": 76}
 STOP_V = (0.20, 0.35, 0.50, 1.0)
 STOP_F = (0.5, 1.0)
 TARGET = (0, 1, 2, 3, 5)
@@ -94,6 +113,30 @@ RISCHI_LUNGA = (0.01, 0.02, 0.03, 0.05, 0.10)
 
 def barre_al_giorno(d: fb.Dati) -> pd.Series:
     return pd.Series(d.g_ultimo - d.g_primo + 1).groupby(d.anno).mean()
+
+
+def fine_giornata(d: fb.Dati) -> tuple[np.ndarray, np.ndarray]:
+    """Punto F: uscita all'apertura della barra delle 23:00, prima che lo spread si allarghi per il cambio di
+    giornata; se il mercato chiude prima, alla chiusura dell'ultima barra del giorno."""
+    i = fb.barra_alle(d, ORA_FINE)
+    aperta = i >= 0
+    return np.where(aperta, i, d.g_ultimo).astype(np.int64), aperta
+
+
+ORE_RIAPERTURA = (21, 22, 23, 0, 1, 2, 3)
+
+
+def riapertura(d: fb.Dati, spread_ora: np.ndarray) -> dict:
+    """Quanto sale o scende in media il prezzo delle barre (il bid) dentro le barre intorno al cambio di giornata,
+    in spread di oggi (la mediana dello spread delle ore 08-19), dal 2008."""
+    ref = float(np.nanmedian(np.asarray(spread_ora, float)[8:20]))
+    ora = (d.t % fb.MIN_GIORNO) // 60
+    anno = pd.to_datetime(d.t * 60, unit="s").year.to_numpy()
+    out = {}
+    for h in ORE_RIAPERTURA:
+        k = (ora == h) & (anno >= 2008)
+        out[h] = float(np.mean(d.c[k] - d.o[k]) / ref) if k.any() and ref > 0 else float("nan")
+    return out
 
 
 def parte_di(d: fb.Dati) -> str | None:
@@ -190,14 +233,14 @@ def prova_mercato(args) -> pd.DataFrame:
     parte = parte_di(d)
     if parte is None:
         return pd.DataFrame()
-    fine = fb.fine_giornata(d)
+    fine = fine_giornata(d)
     righe = []
     for idea in idee():
         ing = ingresso(d, idea)
         if (ing.i_in >= 0).sum() < MIN_OP:
             continue
         for stop, tg, du in uscite(idea[0]):
-            op = fb.esegui(d, ing, stop, tg, du, fine)
+            op = fb.esegui(d, ing, stop, tg, du, fine, costo_uscita=True)
             if op["R"].size == 0:
                 continue
             righe.append({"simbolo": nome, "parte": parte, "famiglia": idea[0], "idea": idea, "stop": stop,
@@ -225,7 +268,8 @@ def passa(sc: pd.DataFrame) -> pd.Series:
 
 def operazioni(r: pd.Series, d: fb.Dati, pessimista: bool = False) -> dict:
     """Le operazioni della variante negli anni della sua parte."""
-    op = fb.esegui(d, ingresso(d, r["idea"]), r["stop"], r["target"], r["durata"], pessimista=pessimista)
+    op = fb.esegui(d, ingresso(d, r["idea"]), r["stop"], r["target"], r["durata"], fine_giornata(d),
+                   pessimista=pessimista, costo_uscita=True)
     P = PARTI[r["parte"]]
     m = (op["anno"] >= P["scelta"][0]) & (op["anno"] <= P["verifica"][-1])
     return {k: v[m] for k, v in op.items()}
@@ -288,18 +332,26 @@ def analyse(tab: pd.DataFrame, d_h1: Path, cache: Path) -> dict:
     res["ops"] = ops
     res["lunghe"] = {}
     if ops:
-        tutte = gi.unisci([{k: o[k] for k in ("giorno", "anno", "t_in", "t_out", "R", "R2", "E", "sl")}
-                           for o in ops.values()])
-        res["lunghe"]["insieme"] = gi.gestione_lunga(tutte, f"le {len(ops)} idee che reggono, insieme",
-                                                     livelli=RISCHI_LUNGA)
+        res["lunghe"]["insieme"], res["n_gruppi"] = insieme(list(ops.values()))
     return res
+
+
+def insieme(ops: list[dict]) -> tuple[dict, int]:
+    """Punto I: le idee insieme con i pesi del paniere (un'idea in un gruppo di n rischia 1/n: R per 1/n, uguale
+    finché la leva massima non ferma il lotto)."""
+    g, w = pf.gruppi(ops) if len(ops) > 1 else (np.zeros(1, int), np.ones(1))
+    pesate = [{**{k: o[k] for k in ("giorno", "anno", "t_in", "t_out", "E", "sl")}, "R": o["R"] * wi,
+               "R2": o["R2"] * wi} for o, wi in zip(ops, w)]
+    n_g = int(g.max()) + 1
+    return gi.gestione_lunga(gi.unisci(pesate), f"le {len(ops)} idee che reggono, insieme, con i pesi del paniere "
+                                                f"({n_g} gruppi)", livelli=RISCHI_LUNGA), n_g
 
 
 # ----------------------------------------------------------------------------- rapporto
 
 def _uscita(r: pd.Series) -> str:
     tg = "nessun target" if r["target"] == 0 else f"target {r['target']} volte lo stop"
-    du = {60: "chiusura dopo 1 ora", 240: "chiusura dopo 4 ore", 0: "chiusura alle 23:30"}[r["durata"]]
+    du = {60: "chiusura dopo 1 ora", 240: "chiusura dopo 4 ore", 0: "chiusura alle 23:00"}[r["durata"]]
     return f"stop {fb.nome_stop(r['stop'])}, {tg}, {du}"
 
 
@@ -315,8 +367,18 @@ def report(res: dict, nomi: dict | None = None) -> str:
          "Le famiglie della fabbrica (orari fissi, rotture e finte rotture di fasce orarie, movimenti forti) sull'ora "
          "piena, sulle barre da 1 ora del broker. Parte A: valute e argento, scelta sul 2007-2017 e verifica sul "
          "2018-2026. Parte B: indici, oro, petrolio e platino (barre da 1 ora solo dal 2019), scelta sul 2019-2022 e "
-         "verifica sul 2023-2026. Costi: spread di oggi. Regole fissate prima, in testa a `research/ore.py`.\n",
+         "verifica sul 2023-2026. Costi: spread di oggi (chi compra lo paga all'ingresso, chi vende all'uscita). "
+         "Regole fissate prima, in testa a `research/ore.py`, con le correzioni F-I dopo la prima prova.\n",
          "## In breve\n"]
+    rp = res.get("riapertura")
+    if rp is not None and len(rp):
+        L.append(f"- **La prima prova aveva un errore.** Passavano {PRIMA_PROVA['passano']} idee e ne reggevano "
+                 f"{PRIMA_PROVA['reggono']}, ma erano quasi tutte vendite chiuse alle 23:59: a quell'ora il broker "
+                 f"allarga lo spread per il cambio di giornata e il prezzo delle barre scende per finta (in media "
+                 f"{fb._n(-rp[23].mean(), 1)} spread nella barra delle 23:00, in {int((rp[23] < 0).sum())} mercati su "
+                 f"{len(rp)}), poi dopo la mezzanotte risale. Una vendita vera chiusa a quell'ora paga di più, non di "
+                 f"meno. Corretto (uscita alle 23:00, vendite con lo spread dell'uscita, niente ingressi prima delle "
+                 f"03:00, idee simili con i pesi del paniere) e rifatto tutto: i numeri qui sotto sono quelli corretti.")
     L.append(f"- **Provate {fb._n(res['n_idee'])} idee ({fb._n(res['n_varianti'])} varianti)** su "
              f"{res['mercati'].get('A', 0)} mercati della parte A e {res['mercati'].get('B', 0)} della parte B.")
     for p in PARTI:
@@ -340,10 +402,22 @@ def report(res: dict, nomi: dict | None = None) -> str:
         for f in (0.01, 0.02):
             if f in tab.index:
                 r = tab.loc[f]
-                L.append(f"- **Le idee che reggono, tutte insieme ({fb._n(ins['per_anno'])} operazioni l'anno), con "
-                         f"{fb._art('il', f)} a operazione:** anno tipico {fb._var(r['anno_tipico'])}, anno peggiore "
+                L.append(f"- **Le idee che reggono, tutte insieme ({fb._n(ins['per_anno'])} operazioni l'anno, "
+                         f"{res.get('n_gruppi', '-')} gruppi di idee simili), con {fb._art('il', f)} a operazione "
+                         f"(diviso nel gruppo):** anno tipico {fb._var(r['anno_tipico'])}, anno peggiore "
                          f"{fb._var(r['anno_peggiore'])}, calo massimo {fb._p(r['calo'])}.")
     L.append("")
+    if rp is not None and len(rp):
+        L.append("## 0. Il cambio di giornata\n")
+        L.append("Di quanto si muove in media il prezzo delle barre (il bid) dentro la barra di ogni ora, in spread di "
+                 f"oggi, nei {len(rp)} mercati della parte A dal 2008. Un movimento vero in media è quasi zero; qui il "
+                 "prezzo scende prima della mezzanotte e risale dopo: è lo spread che si allarga, non il mercato.\n")
+        L.append("| Barra delle | Movimento medio (spread) | Mercati in discesa |")
+        L.append("|---|---:|---:|")
+        for h in ORE_RIAPERTURA:
+            L.append(f"| {h:02d}:00 | {fb._n(rp[h].mean(), 2, True)} | {int((rp[h] < 0).sum())} su "
+                     f"{int(rp[h].notna().sum())} |")
+        L.append("")
     L.append("## 1. Per famiglia\n")
     L.append("| Parte | Famiglia | Idee | t media nella scelta | t media nella verifica | Guadagnano nella verifica | "
              "Passano |")
@@ -435,6 +509,12 @@ def main(cache: Path | None = None, d_h1: Path | None = None, processi: int = 4)
         tab = pd.concat([x for x in parti if len(x)], ignore_index=True)
         tab.to_pickle(f)
     res = analyse(tab, d_h1, cache)
+    righe = {}
+    for n in gi.mercati(leggi_info(d_h1)):
+        d, spec = gi.carica(n, d_h1, cache)
+        if parte_di(d) == "A":
+            righe[n] = riapertura(d, spec.spread_ora)
+    res["riapertura"] = pd.DataFrame(righe).T
     with open(cache / "ore_analisi.pkl", "wb") as fh:
         pickle.dump({k: v for k, v in res.items()}, fh)
     RESULTS.mkdir(exist_ok=True)
