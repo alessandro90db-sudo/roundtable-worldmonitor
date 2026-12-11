@@ -20,6 +20,18 @@
 //| - Ore del server come negli studi: mezzanotte del server = 17:00 |
 //|   di New York (GMT+2 d'inverno, GMT+3 d'estate).                 |
 //|                                                                  |
+//| CONTI PROP (InpPropSaldo > 0)                                    |
+//| - Perdita del giorno: se il conto (con le perdite aperte) scende |
+//|   di InpPropPerditaGiorno% del saldo iniziale sotto il saldo di  |
+//|   inizio giorno, chiude tutto e non apre piu' fino al giorno     |
+//|   dopo (il giorno riparte all'ora InpPropOraGiorno del server).  |
+//| - Perdita massima: sotto il saldo iniziale meno InpPropPerdita-  |
+//|   Max%, chiude tutto e si ferma.                                 |
+//| - Obiettivo (fasi di valutazione): sopra il saldo iniziale piu'  |
+//|   InpPropObiettivo%, chiude tutto e si ferma.                    |
+//| - I limiti dell'EA vanno messi appena SOTTO quelli della prop    |
+//|   (es. 4% e 9,5% se la prop chiude il conto al 5% e al 10%).     |
+//|                                                                  |
 //| PREZZI                                                           |
 //| - Gli studi usano il bid. Chi compra entra all'ask: l'ordine     |
 //|   buy stop sta uno spread sopra il livello, cosi' parte quando   |
@@ -72,6 +84,13 @@ input group "ESECUZIONE"
 input long   InpMagic = 880000;           // Numero magico di base (idea n = base + n)
 input int    InpScivolamento = 30;        // Scivolamento massimo (punti)
 input bool   InpControllaOra = true;      // Non parte se l'ora del server non e' GMT+2 o GMT+3
+
+input group "CONTO PROP (saldo iniziale 0 = difesa spenta)"
+input double InpPropSaldo = 0.0;          // Saldo iniziale del conto prop (es. 100000; 0 = nessuna difesa)
+input double InpPropPerditaGiorno = 4.0;  // Chiude tutto se perde questo % del saldo iniziale da inizio giorno
+input double InpPropPerditaMax = 9.5;     // Chiude tutto e si ferma questo % sotto il saldo iniziale
+input double InpPropObiettivo = 0.0;      // Chiude tutto e si ferma a questo % di guadagno (0 = mai)
+input int    InpPropOraGiorno = 1;        // Ora del server in cui la prop fa ripartire il giorno (0-23)
 
 //====================================================================
 // LE IDEE
@@ -264,9 +283,15 @@ double g_pTp[N_IDEE];
 double g_pSpread[N_IDEE];         // spread quando l'idea ha messo gli ordini
 ulong  g_aggiustata[N_IDEE];      // posizione di cui stop e target sono gia' stati rifatti dal prezzo vero
 datetime g_attesa[N_IDEE];        // dopo una chiusura non riuscita si riprova dopo qualche secondo
+int    g_falliti[N_IDEE];         // chiusure non riuscite di fila (l'attesa raddoppia: poche richieste al server)
 bool   g_frenato = false;
 double g_picco = 0.0;
 datetime g_ultimoCommento = 0;
+// conto prop
+long   g_propGiorno = -1;         // giorno della prop in corso
+double g_propInizio = 0.0;        // saldo all'inizio del giorno della prop
+long   g_propBlocco = -1;         // giorno fermato dalla perdita del giorno
+string g_propFine = "";           // perche' l'EA si e' fermato (perdita massima, obiettivo); vuoto = attivo
 
 //====================================================================
 // UTILITA'
@@ -285,9 +310,13 @@ int GiornoSettimana(datetime t)
 
 long Magia(int i) { return InpMagic + i + 1; }
 
-string GV(int i, string chiave) { return "PG" + IntegerToString(Magia(i)) + "_" + chiave; }
+// Le variabili globali del terminale portano il numero del conto: un conto nuovo (es. la seconda fase della prop)
+// non eredita il piano o i blocchi di un altro conto.
+string Conto() { return IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)); }
 
-string GVBase(string chiave) { return "PG" + IntegerToString(InpMagic) + "_" + chiave; }
+string GV(int i, string chiave) { return "PG" + IntegerToString(Magia(i)) + "_" + Conto() + "_" + chiave; }
+
+string GVBase(string chiave) { return "PG" + IntegerToString(InpMagic) + "_" + Conto() + "_" + chiave; }
 
 double GVLeggi(string nome, double altrimenti)
 {
@@ -687,12 +716,21 @@ void Chiudi(ulong ticket, int i, string perche)
       return;
    Prepara(i, PositionGetString(POSITION_SYMBOL));
    if (g_trade.PositionClose(ticket, (ulong)InpScivolamento) && Riuscito())
+   {
+      g_falliti[i] = 0;
       PrintFormat("PaniereGrande: idea %d chiusa (%s)", i + 1, perche);
+   }
    else
    {
-      g_attesa[i] = TimeCurrent() + 5;
-      PrintFormat("PaniereGrande: idea %d, chiusura non riuscita (%s): riprovo tra 5 secondi", i + 1,
-                  g_trade.ResultRetcodeDescription());
+      // 5, 10, 20, ... secondi, al massimo 15 minuti: con il mercato chiuso non si tempesta il server di richieste
+      int volte = g_falliti[i] < 8 ? g_falliti[i] : 8;
+      int attesa = 5 * (1 << volte);
+      if (attesa > 900)
+         attesa = 900;
+      g_falliti[i]++;
+      g_attesa[i] = TimeCurrent() + attesa;
+      PrintFormat("PaniereGrande: idea %d, chiusura non riuscita (%s): riprovo tra %d secondi", i + 1,
+                  g_trade.ResultRetcodeDescription(), attesa);
    }
 }
 
@@ -705,6 +743,104 @@ void CancellaOrdini(int i)
          continue;
       g_trade.OrderDelete(o);
    }
+}
+
+//====================================================================
+// DIFESA PER I CONTI PROP
+//====================================================================
+// Il mercato e' aperto adesso secondo gli orari del broker (senza orari: si prova lo stesso).
+bool MercatoAperto(string sym)
+{
+   datetime ora = TimeCurrent();
+   ENUM_DAY_OF_WEEK g = (ENUM_DAY_OF_WEEK)GiornoSettimana(ora);
+   int sec = (int)((long)ora % 86400);
+   bool orari = false;
+   for (uint k = 0; k < 10; k++)
+   {
+      datetime da = 0;
+      datetime a = 0;
+      if (!SymbolInfoSessionTrade(sym, g, k, da, a))
+         break;
+      orari = true;
+      if (sec >= (int)da && sec < (int)a)
+         return true;
+   }
+   return !orari;
+}
+
+// Chiude le posizioni dell'EA (sui mercati aperti; le altre appena aprono) e cancella i suoi ordini.
+void ChiudiTutto(string perche)
+{
+   for (int k = PositionsTotal() - 1; k >= 0; k--)
+   {
+      ulong ticket = PositionGetTicket(k);
+      if (ticket == 0)
+         continue;
+      long m = PositionGetInteger(POSITION_MAGIC);
+      if (m <= InpMagic || m > InpMagic + N_IDEE)
+         continue;
+      if (MercatoAperto(PositionGetString(POSITION_SYMBOL)))
+         Chiudi(ticket, (int)(m - InpMagic - 1), perche);
+   }
+   for (int i = 0; i < N_IDEE; i++)
+   {
+      CancellaOrdini(i);
+      g_pVirtuale[i] = 0;                                  // anche gli ordini tenuti dall'EA
+   }
+}
+
+long GiornoProp(datetime t) { return ((long)t - (long)InpPropOraGiorno * 3600) / 86400; }
+
+string FineProp(int codice) { return codice == 1 ? "perdita massima" : "obiettivo raggiunto"; }
+
+// true = adesso l'EA non deve aprire niente (giorno fermato o EA fermo).
+bool DifesaProp()
+{
+   if (!(InpPropSaldo > 0.0))
+      return false;
+   long g = GiornoProp(TimeCurrent());
+   if (g != g_propGiorno)
+   {
+      g_propGiorno = g;
+      g_propInizio = AccountInfoDouble(ACCOUNT_BALANCE);
+      GlobalVariableSet(GVBase("propGiorno"), (double)g_propGiorno);
+      GlobalVariableSet(GVBase("propInizio"), g_propInizio);
+   }
+   double conto = AccountInfoDouble(ACCOUNT_EQUITY);
+   if (StringLen(g_propFine) == 0)
+   {
+      double minimo = InpPropSaldo * (1.0 - InpPropPerditaMax / 100.0);
+      double obiettivo = InpPropSaldo * (1.0 + InpPropObiettivo / 100.0);
+      int codice = 0;
+      if (conto <= minimo)
+         codice = 1;
+      else if (InpPropObiettivo > 0.0 && conto >= obiettivo)
+         codice = 2;
+      if (codice > 0)
+      {
+         g_propFine = FineProp(codice);
+         GlobalVariableSet(GVBase("propFine"), (double)codice);   // resta fermo anche dopo un riavvio
+         PrintFormat("PaniereGrande: conto prop %.2f, %s: chiudo tutto e mi fermo", conto, g_propFine);
+      }
+   }
+   if (StringLen(g_propFine) > 0)
+   {
+      ChiudiTutto("prop: " + g_propFine);
+      return true;
+   }
+   if (g_propBlocco != g && conto <= g_propInizio - InpPropSaldo * InpPropPerditaGiorno / 100.0)
+   {
+      g_propBlocco = g;
+      GlobalVariableSet(GVBase("propBlocco"), (double)g_propBlocco);
+      PrintFormat("PaniereGrande: conto prop %.2f, perdita del giorno oltre il %.1f%%: chiudo tutto fino a domani",
+                  conto, InpPropPerditaGiorno);
+   }
+   if (g_propBlocco == g)
+   {
+      ChiudiTutto("prop: perdita del giorno");
+      return true;
+   }
+   return false;
 }
 
 //====================================================================
@@ -1034,8 +1170,9 @@ void ProcessaGiornata(int i, string sym, MqlTick &tk)
 void Processa()
 {
    AggiornaFreno();
+   bool fermo = DifesaProp();
    int posizioni = 0;
-   for (int i = 0; i < N_IDEE; i++)
+   for (int i = 0; i < N_IDEE && !fermo; i++)
    {
       if (!g_attiva[i])
          continue;
@@ -1059,8 +1196,12 @@ void Processa()
          if (m > InpMagic && m <= InpMagic + N_IDEE)
             posizioni++;
       }
-      Comment(StringFormat("PaniereGrande: rischio %.2f%% a operazione%s, posizioni aperte %d",
-                           InpRischio, g_frenato ? " (freno: meta')" : "", posizioni));
+      string prop = "";
+      if (InpPropSaldo > 0.0)
+         prop = StringLen(g_propFine) > 0 ? ", PROP: FERMO (" + g_propFine + ")"
+                : (g_propBlocco == g_propGiorno ? ", PROP: fermo fino a domani (perdita del giorno)" : ", prop: attiva");
+      Comment(StringFormat("PaniereGrande: rischio %.2f%% a operazione%s, posizioni aperte %d%s",
+                           InpRischio, g_frenato ? " (freno: meta')" : "", posizioni, prop));
    }
 }
 
@@ -1069,6 +1210,12 @@ int OnInit()
    if (!(InpRischio > 0.0) || InpRischio > 10.0 || !(InpRischioMaxLotto > 0.0))
    {
       Print("PaniereGrande: rischio non valido (tra 0 e 10%)");
+      return INIT_PARAMETERS_INCORRECT;
+   }
+   if (InpPropSaldo < 0.0 || (InpPropSaldo > 0.0 && (!(InpPropPerditaGiorno > 0.0) || !(InpPropPerditaMax > 0.0) ||
+       InpPropPerditaMax >= 100.0 || InpPropObiettivo < 0.0 || InpPropOraGiorno < 0 || InpPropOraGiorno > 23)))
+   {
+      Print("PaniereGrande: impostazioni del conto prop non valide");
       return INIT_PARAMETERS_INCORRECT;
    }
    if (AccountInfoInteger(ACCOUNT_MARGIN_MODE) != ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
@@ -1108,11 +1255,20 @@ int OnInit()
       g_pGiorno[i] = -1;
       g_aggiustata[i] = 0;
       g_attesa[i] = 0;
+      g_falliti[i] = 0;
       if (g_attiva[i])
          attive++;
    }
    g_picco = GVLeggi(GVBase("picco"), 0.0);
    g_frenato = GVLeggi(GVBase("frenato"), 0.0) > 0.5;
+   g_propGiorno = (long)GVLeggi(GVBase("propGiorno"), -1.0);
+   g_propInizio = GVLeggi(GVBase("propInizio"), 0.0);
+   g_propBlocco = (long)GVLeggi(GVBase("propBlocco"), -1.0);
+   int codice = (int)GVLeggi(GVBase("propFine"), 0.0);
+   g_propFine = InpPropSaldo > 0.0 && codice > 0 ? FineProp(codice) : "";
+   if (StringLen(g_propFine) > 0)
+      PrintFormat("PaniereGrande: conto prop fermo (%s). Per ripartire cancella la variabile globale %s (tasto F3)",
+                  g_propFine, GVBase("propFine"));
    g_trade.SetDeviationInPoints((ulong)InpScivolamento);
    EventSetTimer(1);
    PrintFormat("PaniereGrande: %d idee su %d attive, rischio %.2f%% a operazione", attive, N_IDEE, InpRischio);

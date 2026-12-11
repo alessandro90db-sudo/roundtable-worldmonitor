@@ -44,6 +44,9 @@ Numeri degli studi dal 2007, con i costi doppi (uno spread in più a ogni operaz
 - **Con 100 € serve un conto cent** con tutti i 14 mercati. Su un conto standard il lotto
   minimo fa rischiare troppo: l'EA salta l'operazione quando il lotto minimo rischierebbe più
   del 2% del saldo (`InpRischioMaxLotto`).
+- **Su un conto prop da 100.000** (due fasi, regole tipo FTMO) i numeri sono nella sezione
+  [Conto prop](#conto-prop-100000-due-fasi) e in
+  [`results/paniere_prop.md`](../results/paniere_prop.md).
 - I risultati passati non garantiscono quelli futuri. Le regole sono state fissate prima di
   guardare gli anni di verifica, ma anche così una parte del guadagno può essere fortuna.
 
@@ -71,6 +74,65 @@ Numeri degli studi dal 2007, con i costi doppi (uno spread in più a ogni operaz
 | `InpMagic` | 880000 | Numero magico di base: l'idea n usa 880000 + n |
 | `InpScivolamento` | 30 | Scivolamento massimo (punti) |
 | `InpControllaOra` | sì | Non parte se l'ora del server non è GMT+2 o GMT+3 |
+| `InpPropSaldo` | 0 | Saldo iniziale del conto prop (es. 100000). 0 = difesa per le prop spenta |
+| `InpPropPerditaGiorno` | 4 | Chiude tutto, fino al giorno dopo, se il conto perde questo % del saldo iniziale nel giorno |
+| `InpPropPerditaMax` | 9,5 | Chiude tutto e si ferma quando il conto è questo % sotto il saldo iniziale |
+| `InpPropObiettivo` | 0 | Chiude tutto e si ferma quando il conto guadagna questo % (0 = mai) |
+| `InpPropOraGiorno` | 1 | Ora del server in cui riparte il giorno della prop (1 = mezzanotte in Europa centrale) |
+
+## Conto prop (100.000, due fasi)
+
+Per i conti delle prop l'EA ha una **difesa**, che si accende scrivendo il saldo iniziale in
+`InpPropSaldo`:
+
+- **Perdita del giorno** (`InpPropPerditaGiorno`, 4%): se il conto scende sotto il saldo di
+  inizio giorno meno il 4% del saldo iniziale, l'EA chiude tutto e non apre più fino al giorno
+  dopo. Il giorno riparte all'ora `InpPropOraGiorno` del server.
+- **Perdita massima** (`InpPropPerditaMax`, 9,5%): se il conto scende del 9,5% sotto il saldo
+  iniziale, l'EA chiude tutto e si ferma.
+- **Obiettivo** (`InpPropObiettivo`): nelle fasi di valutazione, quando il conto arriva al
+  +10% (fase 1) o al +5% (fase 2), l'EA chiude tutto e si ferma. Nel conto finanziato: 0.
+- I limiti dell'EA vanno messi **appena sotto** quelli della prop (che di solito chiude il conto
+  al 5% nel giorno e al 10% in tutto): servono contro i crolli veloci e gli slittamenti.
+- Lo stato della difesa è salvato per numero di conto: un conto nuovo (per esempio la fase 2)
+  riparte da zero.
+- **Per far ripartire l'EA dopo che si è fermato:** in MetaTrader premi F3 (variabili globali)
+  e cancella `PG880000_<numero del conto>_propFine`. L'EA lo scrive nella scheda Esperti.
+
+Impostazioni consigliate:
+
+| Parametro | Fase 1 | Fase 2 | Conto finanziato |
+|---|---|---|---|
+| `InpPropSaldo` | 100000 | 100000 | 100000 |
+| `InpPropObiettivo` | 10 | 5 | 0 |
+| `InpRischio` | 0,25 | 0,25 | 0,1 |
+| `InpPropPerditaGiorno` | 4 | 4 | 4 |
+| `InpPropPerditaMax` | 9,5 | 9,5 | 9,5 |
+| `InpPropOraGiorno` | 1 | 1 | 1 |
+
+Cosa dicono gli studi dal 2010
+([`results/paniere_prop.md`](../results/paniere_prop.md)):
+
+- **Le due fasi con lo 0,25%:** si passano circa 3 volte su 4, in circa 3-4 mesi. In alcuni
+  anni (partenze del 2014, 2015 e 2018) solo 1 volta su 3 o su 4.
+- **Il conto finanziato con lo 0,1%:** in media si preleva circa il 14% del conto all'anno
+  (circa 960 € al mese su 100.000 con l'80% al trader). In 12 mesi non si è mai perso, ma nel
+  periodo peggiore (2018-2019) è sceso fino al −9,3%: **non alzare il rischio**.
+- Più conti con lo stesso EA vanno su e giù insieme: se uno si perde, di solito si perdono
+  tutti.
+
+Prima di comprare una prova:
+
+- **Il tipo di conto deve permettere** di tenere le posizioni nel fine settimana e durante le
+  notizie: molte idee durano più giorni. Presso alcune prop questo vale solo per un tipo di
+  conto (per esempio "swing"), da scegliere quando si compra la prova.
+- **Prova l'EA sul conto di prova gratuito della prop:** controlla i nomi dei mercati (spesso
+  diversi, scrivili nei parametri dei mercati), l'ora del server, lo spread e la leva.
+- **Margine:** le prop danno una leva bassa. Nei giorni pieni le posizioni aperte valgono fino a
+  circa 6 volte il conto con lo 0,1% a operazione, fino a circa 16 volte con lo 0,25%. Se il
+  margine non basta, l'EA apre un lotto più piccolo o salta l'operazione (lo scrive nel log).
+- L'EA usa il saldo del momento per il rischio di ogni operazione e il saldo scritto in
+  `InpPropSaldo` per la difesa: scrivilo giusto.
 
 ## Installazione
 
@@ -84,7 +146,9 @@ Numeri degli studi dal 2007, con i costi doppi (uno spread in più a ogni operaz
 5. Sul grafico vedi il rischio a operazione e quante posizioni sono aperte.
 
 Se riavvii MetaTrader, l'EA ritrova il piano del giorno (salvato nelle variabili globali del
-terminale, che iniziano con `PG880000`) e continua da dove era.
+terminale, che iniziano con `PG8800` e contengono il numero del conto) e continua da dove era.
+Una versione nuova dell'EA può non ritrovare il piano salvato da quella vecchia: aggiornala a
+mercati chiusi (nel fine settimana).
 
 ## Cosa ho verificato
 
@@ -106,6 +170,10 @@ terminale, che iniziano con `PG880000`) e continua da dove era.
   salto, stop e target rifatti dal prezzo vero, e ancora nessuna differenza senza
   spiegazione.
 - **Avvio bloccato:** su un conto netting e con un rischio sbagliato l'EA non parte.
+- **Difesa per le prop:** nel simulatore, dal 2024, con limiti piccoli per farla scattare
+  spesso (perdita del giorno 1%: 498 giorni bloccati; obiettivo 3%; perdita massima 0,5%):
+  ogni volta l'EA scatta al livello giusto, chiude tutto, non apre più fino al giorno dopo (o
+  si ferma) e fa le stesse cose anche con i riavvii.
 - **Non verificato:** la compilazione finale in MetaEditor, lo spread e gli slittamenti del
   tuo broker. Prima di usarlo prova lo **Strategy Tester** di MT5 ("Ogni tick basato su
   tick reali", in inglese *Every tick based on real ticks*) e poi qualche settimana in demo.

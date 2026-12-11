@@ -14,6 +14,10 @@ chiude prima). A ogni tick tutti i mercati arrivano prima al loro prezzo, poi l'
   4. lo stesso confronto valga su prezzi con piu' salti all'apertura (con i prezzi veri un ordine stop non parte
      quasi mai da un salto): ordini presi da un salto, stop e target rifatti dal prezzo d'ingresso vero;
   5. su un conto netting o con un rischio sbagliato l'EA non parta.
+  6. la difesa per i conti prop (con il conto vero: risultati chiusi e aperti) dal 2024: con la perdita del giorno
+     all'1% l'EA si ferma quando il conto scende dell'1% sotto il saldo di inizio giorno, chiude tutto entro il
+     giorno, non apre niente fino al giorno dopo e poi riparte; con l'obiettivo al 3% e con la perdita massima
+     allo 0,5% chiude tutto e si ferma per sempre; con i riavvii a meta' barra tutto resta uguale.
 
 Differenze ammesse (contate a parte nel rapporto): le operazioni di piu' giorni che negli studi mancano perche' il
 giorno d'uscita non c'e' ancora o non ha la barra delle 02:00 (lo studio lo guarda in anticipo; l'EA esce quando
@@ -47,6 +51,7 @@ EA = ROOT / "mt5" / "PaniereGrande.mq5"
 INIZIO = "2021-01-01"             # l'EA parte qui (dal 2021 ci sono le barre da 1 minuto negli studi)
 STORIA = "2019-06-01"             # barre caricate prima della partenza: servono alle medie di 200 giorni
 SALDO = 1e9                       # saldo del simulatore (fisso): il lotto si controlla senza arrotondamenti
+INIZIO_PROP = "2024-01-01"        # prova della difesa prop (conto vero): gli ultimi anni bastano
 RISCHIO = 0.005                   # InpRischio = 0.5 (%)
 PASSO = 0.01
 
@@ -210,9 +215,14 @@ static ulong R_ticket = 1, R_magic = 0;
 static uint R_ret = 10009;
 static bool R_hedge = true;
 static double R_saldo = 1e9;
+static bool R_conto = false;                     // conto vero: saldo con i risultati chiusi, conto con quelli aperti
+static double R_chiuso = 0;
+struct R_Gv { long long t; string n; double v, conto; };
+static std::vector<R_Gv> R_gvlog;                // variabili della difesa prop, con il conto del momento
 
 static int R_find(const string& n) { auto it = R_nomi.find(n); return it == R_nomi.end() ? -1 : it->second; }
 static void R_record(const R_Pos& p, double price, int how) {
+  R_chiuso += p.dir * (price - p.open) * p.vol;
   R_done.push_back({p.ticket, p.magic, p.s, p.dir, p.time, p.open, R_now, price, how, p.vol}); }
 
 bool SymbolSelect(const string& s, bool sel) { return R_find(s) >= 0; }
@@ -237,7 +247,11 @@ bool SymbolInfoSessionTrade(const string& s, ENUM_DAY_OF_WEEK d, uint idx, datet
   int k = R_find(s); if (k < 0 || R_S[k].kb < 0 || idx > 0) return false;
   const R_Sym& S = R_S[k]; from = 0; to = S.fineGiorno[S.kb] - (S.t[S.kb] / 86400) * 86400; return true; }
 int MQLInfoInteger(ENUM_MQL_INFO_INTEGER p) { return p == MQL_TESTER ? 1 : 0; }
-double AccountInfoDouble(ENUM_ACCOUNT_INFO_DOUBLE p) { return p == ACCOUNT_MARGIN_FREE ? 1e18 : R_saldo; }
+static double R_aperto() { double f = 0; for (const auto& q : R_pos) f += q.dir * (R_S[q.s].px - q.open) * q.vol; return f; }
+double AccountInfoDouble(ENUM_ACCOUNT_INFO_DOUBLE p) {
+  if (p == ACCOUNT_MARGIN_FREE) return 1e18;
+  if (!R_conto) return R_saldo;
+  return p == ACCOUNT_EQUITY ? R_saldo + R_chiuso + R_aperto() : R_saldo + R_chiuso; }
 long AccountInfoInteger(ENUM_ACCOUNT_INFO_INTEGER p) {
   if (p == ACCOUNT_MARGIN_MODE) return R_hedge ? ACCOUNT_MARGIN_MODE_RETAIL_HEDGING : ACCOUNT_MARGIN_MODE_RETAIL_NETTING;
   return 1; }
@@ -311,7 +325,9 @@ bool TimeToStruct(datetime t, MqlDateTime& dt) {
   dt.day_of_week = (int)((t / 86400 + 4) % 7); dt.day_of_year = 0; return true; }
 bool GlobalVariableCheck(const string& n) { return R_gv.count(n) > 0; }
 double GlobalVariableGet(const string& n) { return R_gv[n]; }
-datetime GlobalVariableSet(const string& n, double v) { R_gv[n] = v; return R_now; }
+datetime GlobalVariableSet(const string& n, double v) { R_gv[n] = v;
+  if (n.find("_prop") != string::npos) R_gvlog.push_back({R_now, n, v, R_saldo + R_chiuso + R_aperto()});
+  return R_now; }
 bool EventSetTimer(int s) { return true; }
 void EventKillTimer() {}
 int StringLen(const string& s) { return (int)s.size(); }
@@ -438,7 +454,7 @@ int main(int argc, char** argv) {
       if (S.t[j] < start) { S.kb = j; S.px = S.c[j]; S.ph = S.h[j]; S.pl = S.l[j]; S.tt = S.t[j] + 3599; }
       else ev.push_back({S.t[j], (int)k, j}); } }
   std::stable_sort(ev.begin(), ev.end(), [](const Ev& a, const Ev& b) { return a.T < b.T; });
-  R_now = start; R_saldo = std::atof(argv[5]);
+  R_now = start; R_saldo = std::atof(argv[5]); R_conto = argc > 6 && std::atoi(argv[6]) == 1;
   int rc = OnInit();
   if (rc != INIT_SUCCEEDED) { std::cout << "INIT " << rc << "\n"; return 3; }
   static const long long off[4] = {0, 1, 2, 3599};
@@ -474,6 +490,7 @@ int main(int argc, char** argv) {
   std::printf("# riavvii %ld salti %ld modifiche %ld cancellati %ld scaduti %ld rifiutati %ld aperti %ld ordini %ld\n",
               riavvii, R_salti, R_modifiche, R_cancellati, R_scaduti, R_rifiutati, (long)R_pos.size(),
               (long)R_ord.size());
+  for (const auto& g : R_gvlog) std::printf("@ %s %lld %.17g %.17g\n", g.n.c_str(), g.t, g.v, g.conto);
   return 0;
 }
 '''
@@ -499,8 +516,10 @@ def build(inputs: dict[str, str], workdir: Path, name: str) -> Path:
 
 
 def run(exe: Path, pre: Path, start: int, hedging: bool = True, riavvia: int = 0,
-        saldo: float = SALDO) -> tuple[int, str]:
-    res = subprocess.run([str(exe), str(pre), str(start), "1" if hedging else "0", str(riavvia), repr(saldo)],
+        saldo: float = SALDO, conto: bool = False) -> tuple[int, str]:
+    """`conto`: saldo e conto veri (risultati chiusi e aperti), per la difesa prop; di base il saldo e' fisso."""
+    res = subprocess.run([str(exe), str(pre), str(start), "1" if hedging else "0", str(riavvia), repr(saldo),
+                          "1" if conto else "0"],
                          capture_output=True, text=True)
     return res.returncode, res.stdout
 
@@ -512,7 +531,7 @@ def parse(out: str, base: int = 880000) -> tuple[pd.DataFrame, dict]:
         if ln.startswith("#"):
             w = ln[1:].split()
             meta.update({w[k]: int(w[k + 1]) for k in range(0, len(w) - 1, 2)})
-    df = pd.read_csv(StringIO("\n".join(ln for ln in lines if not ln.startswith("#"))))
+    df = pd.read_csv(StringIO("\n".join(ln for ln in lines if not ln.startswith(("#", "@")))))
     df["idea"] = df["magic"] - base - 1
     return df.sort_values(["idea", "t_in", "ticket"], kind="stable").reset_index(drop=True), meta
 
@@ -661,6 +680,85 @@ def prova(nome: str, dati: dict, wd: Path, tabella: bool) -> tuple[bool, Path, P
     return bool(buone), exe, pre, start, out, meta
 
 
+# ----------------------------------------------------------------------------- difesa prop
+
+def eventi_prop(out: str) -> pd.DataFrame:
+    """Le variabili della difesa prop scritte dall'EA: nome (Giorno, Inizio, Blocco, Fine), istante, valore, conto."""
+    righe = [ln.split() for ln in out.splitlines() if ln.startswith("@ ")]
+    return pd.DataFrame([{"nome": r[1].split("_prop")[-1], "t": int(r[2]), "v": float(r[3]), "conto": float(r[4])}
+                         for r in righe], columns=["nome", "t", "v", "conto"])
+
+
+def _senza_meta(out: str) -> str:
+    return "\n".join(ln for ln in out.splitlines() if not ln.startswith("#"))
+
+
+def _chiuse_e_ferme(ea: pd.DataFrame, t: int, fine: int, ultimo: int) -> tuple[bool, bool]:
+    """Dopo l'istante t: nessun ingresso prima di `fine`; le posizioni aperte a t chiuse prima di `fine`."""
+    entrate = ((ea["t_in"] > t) & (ea["t_in"] < fine)).sum() == 0
+    aperte = ea[(ea["t_in"] <= t) & ((ea["t_out"] > t) | (ea["t_out"] < 0))]
+    chiuse = fine > ultimo or bool(((aperte["t_out"] >= 0) & (aperte["t_out"] < fine)).all())
+    return bool(entrate), chiuse
+
+
+def prova_prop(wd: Path, pre: Path, start: int, ultimo: int, ora: int = 1) -> bool:
+    """La difesa prop con il conto vero (saldo iniziale = SALDO, rischio di base): perdita del giorno all'1%, obiettivo
+    al 3%, perdita massima allo 0,5%; anche con i riavvii a meta' barra (stesse operazioni, stessi blocchi)."""
+    ok = True
+    base = {"InpPropSaldo": repr(SALDO), "InpPropPerditaGiorno": "90.0", "InpPropPerditaMax": "90.0"}
+    # A. perdita del giorno: si ferma quando il conto scende dell'1% sotto il saldo di inizio giorno, fino al giorno dopo
+    exe = build({**base, "InpPropPerditaGiorno": "1.0"}, wd, "prop_giorno")
+    rc, out = run(exe, pre, start, conto=True)
+    rc1, out1 = run(exe, pre, start, riavvia=1009, conto=True)
+    ea, _ = parse(out)
+    ev = eventi_prop(out)
+    inizi = ev[ev["nome"] == "Inizio"]
+    blocchi = ev[ev["nome"] == "Blocco"]
+    giusti = entrate_ok = chiuse_ok = riprese = 0
+    for _, b in blocchi.iterrows():
+        prima = inizi[inizi["t"] <= b["t"]]
+        if len(prima) and b["conto"] <= prima["v"].iloc[-1] - 0.01 * SALDO * (1 - 1e-12):
+            giusti += 1
+        fine = (int(b["v"]) + 1) * 86400 + ora * 3600
+        e, c = _chiuse_e_ferme(ea, int(b["t"]), fine, ultimo)
+        entrate_ok += e
+        chiuse_ok += c
+        riprese += bool((ea["t_in"] >= fine).any()) or fine > ultimo
+    n = len(blocchi)
+    a_ok = (rc == 0 and rc1 == 0 and n >= 5 and giusti == n and entrate_ok == n and chiuse_ok == n and riprese == n
+            and _senza_meta(out1) == _senza_meta(out))
+    print(f"[prop: perdita del giorno 1%] {n} giorni fermati: limite giusto {giusti}, niente ingressi fino al giorno "
+          f"dopo {entrate_ok}, tutto chiuso entro il giorno {chiuse_ok}, ripartito il giorno dopo {riprese}; "
+          f"uguale con i riavvii: {'sì' if _senza_meta(out1) == _senza_meta(out) else 'NO'}")
+    ok &= a_ok
+    # B e C. obiettivo e perdita massima: chiude tutto e si ferma per sempre (anche dopo i riavvii)
+    for nome, extra, codice, soglia in (("obiettivo 3%", {"InpPropObiettivo": "3.0"}, 2, 1.03),
+                                        ("perdita massima 0,5%", {"InpPropPerditaMax": "0.5"}, 1, 0.995)):
+        exe = build({**base, **extra}, wd, "prop_fine")
+        rc, out = run(exe, pre, start, conto=True)
+        rc1, out1 = run(exe, pre, start, riavvia=1009, conto=True)
+        ea, _ = parse(out)
+        ev = eventi_prop(out)
+        fine = ev[ev["nome"] == "Fine"]
+        if rc != 0 or len(fine) != 1:
+            print(f"[prop: {nome}] l'EA non si e' fermato una volta sola ({len(fine)})")
+            ok = False
+            continue
+        t, v, conto = int(fine["t"].iloc[0]), int(fine["v"].iloc[0]), float(fine["conto"].iloc[0])
+        limite = conto >= soglia * SALDO * (1 - 1e-12) if codice == 2 else conto <= soglia * SALDO * (1 + 1e-12)
+        e, c = _chiuse_e_ferme(ea, t, 10**12, ultimo)
+        chiuse = bool((ea.loc[ea["t_in"] <= t, "t_out"].between(0, t + 3 * 86400)).all())
+        prima = int((ea["t_in"] <= t).sum())
+        uguale = rc1 == 0 and _senza_meta(out1) == _senza_meta(out)
+        b_ok = v == codice and limite and e and chiuse and prima > 0 and uguale
+        print(f"[prop: {nome}] fermo il {pd.Timestamp(t, unit='s'):%d/%m/%Y %H:%M} dopo {prima} operazioni, conto "
+              f"{conto / SALDO * 100 - 100:+.2f}%: limite giusto {'sì' if limite else 'NO'}, nessun ingresso dopo "
+              f"{'sì' if e else 'NO'}, tutto chiuso {'sì' if chiuse else 'NO'}, uguale con i riavvii "
+              f"{'sì' if uguale else 'NO'}")
+        ok &= b_ok
+    return ok
+
+
 # ----------------------------------------------------------------------------- prova
 
 def main() -> int:
@@ -709,6 +807,10 @@ def main() -> int:
         ok &= netting and param
         print(f"[conto netting] l'EA si ferma all'avvio: {'sì' if netting else 'NO'}; "
               f"[rischio 20%] si ferma all'avvio: {'sì' if param else 'NO'}")
+
+        # difesa per i conti prop, sugli ultimi anni con il conto vero
+        ultimo = int(max(dati[s][0].t[-1] for s in dati) * 60)
+        ok &= prova_prop(wd / "veri", pre, int(pd.Timestamp(INIZIO_PROP).value // 1_000_000_000), ultimo)
     print("ESITO:", "OK" if ok else "DA CONTROLLARE")
     return 0 if ok else 1
 
