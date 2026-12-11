@@ -1,6 +1,6 @@
-# Il paniere grande su un conto prop da 100.000 (due fasi)
+# Il paniere grande su un conto prop da 100.000
 
-Il paniere grande (punto 29 del README, con i costi doppi) su un conto di una prop a due fasi con regole tipo FTMO: obiettivo +10% e poi +5%, perdita del giorno 5%, perdita massima 10%, almeno 4 giorni. Le regole dello studio sono in `research/paniere_prop.py`. Il conto è valutato ora per ora con le operazioni vere nel loro ordine, e le perdite aperte al prezzo peggiore di ogni ora. L'EA è `mt5/PaniereGrande.mq5` con la difesa per le prop: chiude tutto a −4,0% nel giorno (e riparte il giorno dopo) e a −9,5% in tutto.
+Il paniere grande (punto 29 del README, con i costi doppi) su un conto di una prop a due fasi con regole tipo FTMO: obiettivo +10% e poi +5%, perdita del giorno 5%, perdita massima 10%, almeno 4 giorni. Le regole dello studio sono in `research/paniere_prop.py`. Il conto è valutato ora per ora con le operazioni vere nel loro ordine, e le perdite aperte al prezzo peggiore di ogni ora. L'EA è `mt5/PaniereGrande.mq5` con la difesa per le prop: chiude tutto a −4,0% nel giorno (e riparte il giorno dopo) e a −9,5% in tutto. Più in basso, la prova a una fase sola.
 
 Operazioni del paniere: 61.194. Partenze: ogni giorno dal 03/01/2010. Prezzi fino al 10/12/2026.
 
@@ -10,6 +10,7 @@ Operazioni del paniere: 61.194. Partenze: ogni giorno dal 03/01/2010. Prezzi fin
 - **In alcuni anni passare è difficile:** con le partenze del 2014, 2015 e 2018 si passa solo da 24 a 37 volte su 100.
 - **Il conto finanziato, con lo 0,1% a operazione:** in 12 mesi non si è mai perso, ma con le partenze del 2018 e 2019 il conto è sceso fino al −9,3%, vicino al limite del 10%: il rischio non va alzato. Si preleva in media il 14,4% del conto in 12 mesi (dal 2023: 19,1%): con 100.000 e l'80% al trader sono circa **960 € al mese** (dal 2023: 1.270 €).
 - **Per 2.000-3.000 € al mese servono 2-3 conti da 100.000.** Con lo stesso EA i conti vanno su e giù insieme: se uno si perde, di solito si perdono tutti.
+- **Con la prova a una fase sola** (perdita del giorno 3%, perdita massima che sale con il conto, regola del 50%, il 90% al trader): con lo 0,2% a operazione si passa 80 volte su 100 (dal 2023: 100 su 100) e servono in mediana 88 giorni, contro 148 delle due fasi con lo stesso rischio. Nel conto finanziato con lo 0,1% non si è mai perso e con il 90% sono circa 1.010 € al mese. L'EA va impostato con la difesa del giorno al 2,5%.
 - **Più rischio nel conto finanziato rende di più, ma il conto si perde più spesso:** con lo 0,15% si preleva il 21,2% in 12 mesi, ma il conto si perde 14 volte su 100.
 - **La difesa dell'EA nei numeri cambia poco:** le perdite del paniere sono lente, non crolli di un giorno. Serve contro i crolli veloci e gli slittamenti, che le barre da 1 ora non vedono. Va messa appena sotto i limiti della prop: con la perdita massima al 9% invece del 9,5% l'EA si sarebbe fermato nel 2,3% dei conti finanziati.
 - I risultati passati non garantiscono quelli futuri, e le regole delle prop cambiano. Prima di comprare una prova: l'EA su un conto di prova gratuito della prop, per vedere nomi dei mercati, leva, costi e margine.
@@ -44,29 +45,54 @@ Da ogni giorno, un conto finanziato da 100.000 per 12 mesi, con la difesa dell'E
 
 Partenze: 4.984 (dal 2023: 921).
 
+## Una fase sola
+
+Aggiunta dopo, su domanda (punto I delle regole): la prova a una fase sola con regole tipo FTMO di fine 2026. Obiettivo +10% in una fase, nessun minimo di giorni; perdita del giorno 3%; perdita massima 10% contata dal saldo più alto di inizio giorno (sale con il conto e non scende; dopo un prelievo riparte dal saldo iniziale); regola del 50%: il giorno migliore (guadagno chiuso) non può superare metà del guadagno totale, per passare e per prelevare. La prop paga il 90%. L'EA ha la difesa del giorno al 2,5%; la sua perdita massima resta fissa a −9,5% dal saldo iniziale, quindi non segue il limite che sale.
+
+| Rischio a operazione | Passa | Rotte | Ferme | Giorni (mediana) | 9 volte su 10 meno di | Dal 2023: passa | Dal 2023: giorni | Senza difesa: passa | Due fasi: passa | Due fasi: giorni |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0,15% | **85%** | 13% | 1,4% | 130 | 298 | 100% | 119 | 86% | 91% | 208 |
+| 0,2% | **80%** | 17% | 2,9% | 88 | 172 | 100% | 80 | 81% | 81% | 148 |
+| 0,25% | **75%** | 21% | 3,9% | 65 | 125 | 93% | 57 | 75% | 74% | 109 |
+| 0,3% | **63%** | 32% | 5,3% | 48 | 96 | 81% | 45 | 64% | 72% | 86 |
+| 0,4% | **47%** | 47% | 6,1% | 32 | 75 | 43% | 28 | 44% | 62% | 58 |
+| 0,5% | **34%** | 60% | 6,0% | 23 | 52 | 22% | 14 | 32% | 50% | 43 |
+
+*Giorni*: dalla partenza al conto finanziato, che parte 3 giorni dopo la fine della prova. Con lo 0,2%, al primo +10% la regola del 50% non è rispettata in 5 passaggi su 100: il conto va avanti e passa più tardi. L'EA invece si ferma all'obiettivo: in quei casi va fatto ripartire con un obiettivo più alto.
+
+Il conto finanziato a una fase, per 12 mesi, con i prelievi ogni 14 giorni e la regola del 50%:
+
+| Rischio a operazione | Perso in 12 mesi | Calo peggiore | Prelevato (media) | € al mese (90%, conto da 100.000) | Dal 2023: perso | Dal 2023: prelevato | Senza difesa: perso | Due fasi: € al mese (80%) |
+|---|---|---|---|---|---|---|---|---|
+| 0,1% | **0%** | −9,3% | 13,4% | 1.010 € | 0% | 18,3% | 0% | 960 € |
+| 0,15% | **17%** | −10,0% | 19,8% | 1.480 € | 0% | 27,4% | 17% | 1.420 € |
+| 0,2% | **31%** | −10,1% | 25,2% | 1.890 € | 0% | 36,6% | 30% | 1.810 € |
+
+Con la regola al 30% per i prelievi, con lo 0,1%: si preleva il 12,3% in 12 mesi, circa 920 € al mese.
+
 ## Anno per anno
 
-Le due fasi con lo 0,25% e il conto finanziato con lo 0,1%, per anno di partenza (con la difesa).
+Le due fasi con lo 0,25%, la fase unica con lo 0,2% e il conto finanziato delle due fasi con lo 0,1%, per anno di partenza (con la difesa).
 
-| Anno di partenza | Passa le due fasi | Giorni (mediana) | Conto finanziato perso in 12 mesi | Calo peggiore | Prelevato in 12 mesi (media) |
-|---|---|---|---|---|---|
-| 2010 | 88% | 148 | 0% | −7,2% | 10,6% |
-| 2011 | 67% | 92 | 0% | −7,4% | 11,4% |
-| 2012 | 96% | 102 | 0% | −4,1% | 21,4% |
-| 2013 | 93% | 93 | 0% | −5,9% | 14,2% |
-| 2014 | 37% | 109 | 0% | −5,9% | 10,1% |
-| 2015 | 30% | 118 | 0% | −6,9% | 5,9% |
-| 2016 | 60% | 123 | 0% | −8,8% | 6,7% |
-| 2017 | 56% | 156 | 0% | −6,8% | 9,3% |
-| 2018 | 24% | 226 | 0% | −9,3% | 4,7% |
-| 2019 | 59% | 128 | 0% | −9,3% | 14,1% |
-| 2020 | 100% | 72 | 0% | −3,6% | 27,0% |
-| 2021 | 100% | 124 | 0% | −3,7% | 18,5% |
-| 2022 | 100% | 90 | 0% | −4,1% | 18,7% |
-| 2023 | 100% | 102 | 0% | −4,1% | 18,8% |
-| 2024 | 100% | 100 | 0% | −3,9% | 17,6% |
-| 2025 | – | – | 0% | −3,0% | 21,0% |
-| 2026 | – | – | – | – | – |
+| Anno di partenza | Passa le due fasi | Giorni (mediana) | Una fase (0,2%): passa | Una fase: giorni | Conto finanziato perso in 12 mesi | Calo peggiore | Prelevato in 12 mesi (media) |
+|---|---|---|---|---|---|---|---|
+| 2010 | 88% | 148 | 100% | 148 | 0% | −7,2% | 10,6% |
+| 2011 | 67% | 92 | 74% | 88 | 0% | −7,4% | 11,4% |
+| 2012 | 96% | 102 | 100% | 80 | 0% | −4,1% | 21,4% |
+| 2013 | 93% | 93 | 99% | 80 | 0% | −5,9% | 14,2% |
+| 2014 | 37% | 109 | 44% | 103 | 0% | −5,9% | 10,1% |
+| 2015 | 30% | 118 | 29% | 78 | 0% | −6,9% | 5,9% |
+| 2016 | 60% | 123 | 74% | 103 | 0% | −8,8% | 6,7% |
+| 2017 | 56% | 156 | 58% | 108 | 0% | −6,8% | 9,3% |
+| 2018 | 24% | 226 | 65% | 107 | 0% | −9,3% | 4,7% |
+| 2019 | 59% | 128 | 63% | 94 | 0% | −9,3% | 14,1% |
+| 2020 | 100% | 72 | 100% | 56 | 0% | −3,6% | 27,0% |
+| 2021 | 100% | 124 | 100% | 96 | 0% | −3,7% | 18,5% |
+| 2022 | 100% | 90 | 100% | 72 | 0% | −4,1% | 18,7% |
+| 2023 | 100% | 102 | 100% | 84 | 0% | −4,1% | 18,8% |
+| 2024 | 100% | 100 | 100% | 75 | 0% | −3,9% | 17,6% |
+| 2025 | – | – | – | – | 0% | −3,0% | 21,0% |
+| 2026 | – | – | – | – | – | – | – |
 
 ## Margine
 
@@ -94,7 +120,7 @@ Se il margine non basta, l'EA apre un lotto più piccolo o salta l'operazione (l
 
 - **Barre da 1 ora.** Dentro l'ora non si sa l'ordine dei prezzi: le perdite aperte sono contate al prezzo peggiore dell'ora di ogni operazione, tutte insieme (da pessimisti).
 - **Costi:** quelli doppi del paniere (uno spread in più a ogni operazione). La commissione della prop e lo spread del suo server possono essere diversi.
-- **Regole della prop:** quelle di oggi delle prop più note, semplificate (per esempio i giorni minimi sono giorni di calendario con i prezzi). Le regole su notizie e posizioni tenute nel fine settimana cambiano da conto a conto: per un EA che tiene le posizioni più giorni serve un conto che lo permetta.
+- **Regole della prop:** quelle di oggi delle prop più note, semplificate (per esempio i giorni minimi sono giorni di calendario con i prezzi). Le regole su notizie e posizioni tenute nel fine settimana cambiano da conto a conto: per un EA che tiene le posizioni più giorni serve un conto che lo permetta. Per la fase unica le pagine della prop non sono chiare su tutto (quando si preleva, la regola del 50% o del 30% sui prelievi).
 - **Il conto finanziato non cresce:** niente aumenti del conto e niente quote più alte nel tempo.
 - **Molti conti con lo stesso EA** non dividono il rischio: perdono negli stessi giorni.
 - I risultati passati non garantiscono quelli futuri. Una parte del guadagno del paniere può essere fortuna, anche se le regole delle idee sono state fissate prima degli anni di verifica.

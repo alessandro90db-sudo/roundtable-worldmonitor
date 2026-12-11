@@ -121,6 +121,34 @@ Cosa dicono gli studi dal 2010
 - Più conti con lo stesso EA vanno su e giù insieme: se uno si perde, di solito si perdono
   tutti.
 
+### Prova a una fase sola
+
+Alcune prop hanno anche una prova a una fase sola: obiettivo +10%, ma la perdita del giorno è
+del 3% e la perdita massima del 10% si conta dal saldo più alto di inizio giorno (sale con il
+conto). In più il giorno migliore non può valere più di metà del guadagno totale, per passare
+e per prelevare. Di solito al trader va una quota più alta (90%).
+
+| Parametro | Prova a una fase | Conto finanziato |
+|---|---|---|
+| `InpPropSaldo` | 100000 | 100000 |
+| `InpPropObiettivo` | 10 | 0 |
+| `InpRischio` | 0,2 | 0,1 |
+| `InpPropPerditaGiorno` | **2,5** | **2,5** |
+| `InpPropPerditaMax` | 9,5 | 9,5 |
+| `InpPropOraGiorno` | 1 | 1 |
+
+- **La perdita del giorno va messa al 2,5%:** con il 4% la prop chiuderebbe il conto prima
+  dell'EA.
+- La perdita massima dell'EA resta fissa dal saldo iniziale e non segue il limite della prop
+  che sale: nei numeri cambia poco.
+- Con lo 0,2% si passa circa 4 volte su 5, in circa 3 mesi (le due fasi con lo 0,25%: 3 volte
+  su 4 in circa 3-4 mesi). Nel conto finanziato con lo 0,1% circa 1.010 € al mese su 100.000
+  con il 90%. **Non alzare il rischio:** con lo 0,4% si passa meno di una volta su due.
+- **Regola del giorno migliore:** se all'obiettivo la prop dice che la regola non è
+  rispettata, l'EA si è già fermato. Cancella `PG880000_<numero del conto>_propFine` (F3) e
+  rimetti l'EA con un obiettivo più alto: almeno il doppio del giorno migliore, che la prop
+  mostra nella pagina dei risultati. Con lo 0,2% succede circa 5 volte su 100.
+
 Prima di comprare una prova:
 
 - **Il tipo di conto deve permettere** di tenere le posizioni nel fine settimana e durante le

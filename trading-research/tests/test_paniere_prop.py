@@ -20,13 +20,13 @@ def _P(operazioni, giorni=30):
 
 
 def _uno(P, h0, f=0.01, obiettivo=0.0, difesa=False, prelievi=False, cuscino=0.0, fine=None, protezione=pp.DIFESA,
-         min_giorni=pp.GIORNI_MINIMI):
+         min_giorni=pp.GIORNI_MINIMI, mobile=False, costanza=0.0):
     """Un conto solo, dall'ora h0."""
     fine = P["glob"].size if fine is None else fine
     e, h, p, m = pp._tutti(np.array([h0]), np.array([fine]), f, obiettivo, min_giorni, pp.PERDITA_GIORNO,
-                           pp.PERDITA_MAX, difesa, protezione[0], protezione[1], prelievi, pp.OGNI, cuscino,
-                           P["giorno"], P["ngiorni"], P["prossimo"], P["TW"], P["TC"], P["RC"], P["g_in"], P["g_out"],
-                           P["RW"], P["doff"], P["VW"], P["VC"], P["primo"], P["max_dur"])
+                           pp.PERDITA_MAX, difesa, protezione[0], protezione[1], prelievi, pp.OGNI, cuscino, mobile,
+                           costanza, P["giorno"], P["ngiorni"], P["prossimo"], P["TW"], P["TC"], P["RC"], P["g_in"],
+                           P["g_out"], P["RW"], P["doff"], P["VW"], P["VC"], P["primo"], P["max_dur"])
     return int(e[0]), int(h[0]), float(p[0]), float(m[0])
 
 
@@ -114,6 +114,56 @@ def test_dopo_il_prelievo_la_perdita_massima_conta_dal_saldo_iniziale():
     assert (e, h) == (2, 24 * 17)
 
 
+def _chiuse(lista):
+    """Operazioni che si chiudono dopo 10 ore senza valori aperti: (giorno, R)."""
+    return [(24 * g + 2, [0.0] * 10, [0.0] * 10, r) for g, r in lista]
+
+
+def test_fase_unica_perdita_massima_mobile():
+    # +8% il primo giorno, poi -2,4% al giorno per 4 giorni: -1,6% dal saldo iniziale, -9,6% dal saldo più alto
+    P = _P(_chiuse([(0, 8.0)]) + [(24 * g, [-2.4] * 5, [-2.4] * 4 + [0.0], -2.4) for g in (3, 4, 5, 6)])
+    assert _uno(P, 0)[0] == 0                                   # perdita massima fissa: regge
+    assert _uno(P, 0, mobile=True)[0] == 0                      # mobile (dal +8%): -9,6% regge
+    P = _P(_chiuse([(0, 8.0)]) + [(24 * g, [-2.6] * 5, [-2.6] * 4 + [0.0], -2.6) for g in (3, 4, 5, 6)])
+    assert _uno(P, 0)[0] == 0
+    e, h, _, m = _uno(P, 0, mobile=True)                        # -10,4% dal saldo più alto: rotto
+    assert (e, h) == (2, 24 * 6) and m == pytest.approx(-0.024)
+    e, h, _, _ = _uno(P, 0, mobile=True, difesa=True)           # lo stop dell'EA è fisso (-9,5% dal saldo
+    assert (e, h) == (2, 24 * 6)                                # iniziale): non vede il limite che sale
+    P = _P([(24 * g, [-2.4] * 5, [-2.4] * 4 + [0.0], -2.4) for g in (1, 2, 3, 4)])
+    e, h, _, _ = _uno(P, 0, mobile=True, difesa=True)           # senza guadagni prima: si ferma a -9,6%
+    assert (e, h) == (3, 24 * 4)
+
+
+def test_fase_unica_dopo_il_prelievo_la_perdita_mobile_riparte():
+    e, _, p, m = _uno(_perdite(2.9), 0, prelievi=True, fine=24 * 29, mobile=True)
+    assert e == 0 and p == pytest.approx(0.08) and m == pytest.approx(-0.099)
+    assert _uno(_perdite(3.2), 0, fine=24 * 29)[0] == 0         # senza prelievi, fissa: -2,2% regge
+    e, h, _, _ = _uno(_perdite(3.2), 0, fine=24 * 29, mobile=True)
+    assert (e, h) == (2, 24 * 17)                               # mobile: -10,2% dal +8%, rotto
+
+
+def test_fase_unica_costanza_per_l_obiettivo():
+    P = _P(_chiuse([(0, 6.0), (1, 5.0), (3, 3.0)]))
+    e, h, _, _ = _uno(P, 0, obiettivo=0.10, min_giorni=1)
+    assert (e, h) == (1, 24 + 11)                               # +11% il secondo giorno
+    e, h, _, _ = _uno(P, 0, obiettivo=0.10, min_giorni=1, costanza=0.5)
+    assert (e, h) == (1, 24 * 3 + 11)                           # il giorno migliore (6%) è più della metà dell'11%
+    P = _P(_chiuse([(0, 6.0)]) + [_salita(24 + 2, 30, 9.0)])   # il secondo giorno +6% e poi +9% ancora aperto
+    e, h, _, _ = _uno(P, 0, obiettivo=0.10, min_giorni=1, costanza=0.5)
+    assert e == 0                                               # chiudendo tutto il secondo giorno pesa troppo
+
+
+def test_fase_unica_costanza_per_i_prelievi():
+    e, _, p, _ = _uno(_P(_chiuse([(0, 8.0), (19, 2.0)])), 0, prelievi=True, fine=24 * 29)
+    assert e == 0 and p == pytest.approx(0.10)
+    e, _, p, _ = _uno(_P(_chiuse([(0, 8.0), (19, 2.0)])), 0, prelievi=True, fine=24 * 29, costanza=0.5)
+    assert e == 0 and p == 0.0                                  # il giorno migliore (8%) è più della metà del 10%
+    e, _, p, _ = _uno(_P(_chiuse([(0, 8.0), (19, 5.0), (20, 5.0)])), 0, prelievi=True, fine=24 * 29,
+                      costanza=0.5)
+    assert p == pytest.approx(0.18)
+
+
 def _dati(nome, t, prezzi):
     """Un mercato con barre da 1 ora: prezzi = (o, h, l, c) per barra."""
     o, h, l, c = (np.array([x[k] for x in prezzi], float) for k in range(4))
@@ -165,6 +215,10 @@ def test_catena_delle_fasi():
     assert c["fin_esito"][0] == 0 and c["fin_preso"][0] == pytest.approx(0.12)
     m = pp.misura_fasi(c.iloc[:4])
     assert m["finite"] == 3 and m["p_passa"] == pytest.approx(1 / 3) and m["aperte"] == 1
+    eF[12], pF[12] = 0, 0.05
+    c = pp.catena(P, (e1, h1, None, None), None, (eF, None, pF, None))      # una fase sola
+    assert list(c["stato"][:4]) == ["passata", "rotta", "passata", "aperta"]
+    assert c["giorni_al_fin"][0] == 12 and c["giorni_al_fin"][2] == 6 and c["fin_preso"][0] == pytest.approx(0.05)
 
 
 def test_margine_somma_le_posizioni_aperte_insieme():

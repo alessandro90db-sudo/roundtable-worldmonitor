@@ -38,6 +38,17 @@ G. Partenze: ogni giorno con i prezzi, dal 2010 (con gli anni prima le idee non 
    dei dati. Anche solo le partenze dal 2023, gli anni di verifica di tutte le idee.
 H. Solo una descrizione: il valore delle posizioni aperte insieme (dal 2019), per tipo di mercato, e il margine con
    alcune leve di esempio, che vanno controllate sul conto vero.
+I. Aggiunto dopo, su domanda, quando i risultati delle due fasi erano già noti: la prova a una fase sola, con le
+   regole tipo FTMO di fine 2026. Obiettivo +10% in una fase, nessun minimo di giorni; perdita del giorno 3% (dal
+   saldo di inizio giorno); perdita massima 10% contata dal saldo più alto di inizio giorno (sale e non scende;
+   dopo un prelievo riparte dal saldo iniziale); regola del 50%: il guadagno chiuso del giorno migliore non può
+   superare metà del guadagno chiuso totale, per passare (se all'obiettivo non è rispettata il conto va avanti) e
+   per ogni prelievo (dal prelievo precedente; se non è rispettata si aspetta il prelievo dopo). Il conto
+   finanziato parte 3 giorni dopo la fine della prova, si preleva ogni 14 giorni come nelle due fasi e la prop paga
+   il 90%. L'EA con la difesa del giorno al 2,5%; la sua perdita massima resta fissa a −9,5% dal saldo iniziale
+   (l'EA non segue il limite che sale). Rischi del punto F; nel racconto lo 0,2% nella prova (scelto guardando le
+   prove veloci: si passa quanto con le due fasi allo 0,2-0,25%) e lo 0,1% nel conto finanziato. Confronto: la
+   regola al 30% per i prelievi (le pagine della prop non sono chiare su quale valga per il conto finanziato).
 
     MT5_H1=/cartella/1h FABBRICA_CACHE=/cartella/lavoro python -m research.paniere_prop
 
@@ -89,6 +100,10 @@ LEVE = {"1:30 per tutto": {"valute": 30, "oro": 30, "indici": 30, "petrolio": 30
         "valute 1:100, oro 1:50, indici 1:50, petrolio 1:20": {"valute": 100, "oro": 50, "indici": 50,
                                                                "petrolio": 20}}
 RISCHI_MARGINE = (0.001, 0.0025, 0.003)
+UNA_FASE = {"obiettivo": 0.10, "regole": (0.03, 0.10), "costanza": 0.5, "quota": 0.90}     # punto I
+DIFESA_UNA = (0.025, 0.095)
+RIF_UNA = 0.002
+COSTANZA_PROVA = 0.3
 ESITI = {0: "aperto", 1: "obiettivo", 2: "rotto", 3: "fermo"}
 BLU, ARANCIO, INK, INK2, GRID = "#257de0", "#f47230", "#191919", "#666666", "#e6e6e6"
 
@@ -204,12 +219,17 @@ def _esclusi(s, buf, g_in, g_out, primo, max_dur):
 
 
 @njit(cache=True)
-def _conto(hs, fine, f, obiettivo, min_giorni, D, M, difesa, dg, dm, prelievi, ogni, cuscino,
+def _conto(hs, fine, f, obiettivo, min_giorni, D, M, difesa, dg, dm, prelievi, ogni, cuscino, mobile, costanza,
            giorno, ngiorni, prossimo, TW, TC, RC, g_in, g_out, RW, doff, VW, VC, primo, max_dur, buf):
     """Un conto dall'ora hs all'ora fine (esclusa), con le operazioni entrate da hs in poi. Ritorna (esito, ora,
     prelevato, minimo): esito 0 nessun evento, 1 obiettivo, 2 conto rotto, 3 fermato dalla difesa (perdita massima
     dell'EA); minimo è il punto più basso del conto (al prezzo peggiore, dopo i prelievi) rispetto al saldo iniziale.
-    I valori sono in R per il peso; f li porta in frazione del saldo iniziale."""
+    I valori sono in R per il peso; f li porta in frazione del saldo iniziale.
+    Regole della fase unica (punto I): con `mobile` la perdita massima della prop si conta dal saldo più alto di
+    inizio giorno (mai sotto quello iniziale; dopo un prelievo si riparte dal saldo iniziale), quella dell'EA resta
+    fissa dal saldo iniziale (come nell'EA vero); con `costanza` > 0 il guadagno chiuso del giorno migliore non può
+    superare quella parte del guadagno chiuso totale: per l'obiettivo (contando la chiusura di tutto all'obiettivo;
+    se non basta il conto va avanti) e per ogni prelievo (dal prelievo precedente; se non basta si aspetta)."""
     ne = _esclusi(hs, buf, g_in, g_out, primo, max_dur)
     minimo = 0.0
     chiuso = 0.0
@@ -217,17 +237,24 @@ def _conto(hs, fine, f, obiettivo, min_giorni, D, M, difesa, dg, dm, prelievi, o
     oggi = giorno[hs]
     preso = 0.0
     paga = giorno[hs] + ogni
+    picco = 0.0                                  # saldo più alto di inizio giorno sopra quello iniziale (mobile)
+    meglio = 0.0                                 # guadagno chiuso del giorno migliore (costanza)
     h = hs
     while h < fine:
         if giorno[h] != oggi:
+            meglio = max(meglio, (chiuso - inizio) * f)
             oggi = giorno[h]
             inizio = chiuso
             if prelievi:
                 while oggi >= paga:
                     p = chiuso * f - preso - cuscino
-                    if p > 0.0:
+                    if p > 0.0 and (costanza <= 0.0 or meglio <= costanza * p):
                         preso += p
+                        meglio = 0.0
+                        picco = 0.0
                     paga += ogni
+            if mobile:
+                picco = max(picco, chiuso * f - preso)
         ew = TW[h]
         ec = TC[h]
         rc = RC[h]
@@ -247,7 +274,7 @@ def _conto(hs, fine, f, obiettivo, min_giorni, D, M, difesa, dg, dm, prelievi, o
         peggiore = chiuso + ew
         nuovo = chiuso + rc
         minimo = min(minimo, peggiore * f - preso)
-        if (peggiore - inizio) * f < -D or peggiore * f - preso < -M:
+        if (peggiore - inizio) * f < -D or peggiore * f - preso < picco - M:
             return 2, h, preso, minimo
         if difesa:
             if peggiore * f - preso <= -dm:
@@ -259,18 +286,20 @@ def _conto(hs, fine, f, obiettivo, min_giorni, D, M, difesa, dg, dm, prelievi, o
                     ne = _esclusi(h, buf, g_in, g_out, primo, max_dur)
                 continue
         if obiettivo > 0.0 and (nuovo + ec) * f >= obiettivo and ngiorni[h] - ngiorni[hs] + 1 >= min_giorni:
-            return 1, h, preso, minimo
+            if costanza <= 0.0 or max(meglio, (nuovo + ec - inizio) * f) <= costanza * (nuovo + ec) * f:
+                return 1, h, preso, minimo
         chiuso = nuovo
         h += 1
     if prelievi:
+        meglio = max(meglio, (chiuso - inizio) * f)
         p = chiuso * f - preso - cuscino
-        if p > 0.0:
+        if p > 0.0 and (costanza <= 0.0 or meglio <= costanza * p):
             preso += p
     return 0, fine - 1, preso, minimo
 
 
 @njit(cache=True)
-def _tutti(inizi, fini, f, obiettivo, min_giorni, D, M, difesa, dg, dm, prelievi, ogni, cuscino,
+def _tutti(inizi, fini, f, obiettivo, min_giorni, D, M, difesa, dg, dm, prelievi, ogni, cuscino, mobile, costanza,
            giorno, ngiorni, prossimo, TW, TC, RC, g_in, g_out, RW, doff, VW, VC, primo, max_dur):
     n = inizi.size
     es = np.full(n, -1, np.int64)
@@ -282,8 +311,8 @@ def _tutti(inizi, fini, f, obiettivo, min_giorni, D, M, difesa, dg, dm, prelievi
         if fini[k] <= inizi[k]:
             continue
         e, h, p, m = _conto(inizi[k], fini[k], f, obiettivo, min_giorni, D, M, difesa, dg, dm, prelievi, ogni,
-                         cuscino, giorno, ngiorni, prossimo, TW, TC, RC, g_in, g_out, RW, doff, VW, VC, primo,
-                         max_dur, buf)
+                         cuscino, mobile, costanza, giorno, ngiorni, prossimo, TW, TC, RC, g_in, g_out, RW, doff,
+                         VW, VC, primo, max_dur, buf)
         es[k] = e
         ore[k] = h
         preso[k] = p
@@ -293,7 +322,8 @@ def _tutti(inizi, fini, f, obiettivo, min_giorni, D, M, difesa, dg, dm, prelievi
 
 def conti(P: dict, f: float, obiettivo: float = 0.0, difesa: bool = True, prelievi: bool = False,
           cuscino: float = 0.0, giorni: int | None = None, regole: tuple = (PERDITA_GIORNO, PERDITA_MAX),
-          protezione: tuple = DIFESA, min_giorni: int = GIORNI_MINIMI, ogni: int = OGNI) -> tuple:
+          protezione: tuple = DIFESA, min_giorni: int = GIORNI_MINIMI, ogni: int = OGNI, mobile: bool = False,
+          costanza: float = 0.0) -> tuple:
     """Un conto da ogni giorno (la prima ora del giorno della prop): (esito, ora finale, prelevato, minimo) come in
     `_conto`. Con `giorni` il conto dura quei giorni di calendario (esito -1 se i prezzi finiscono prima), senza dura
     fino alla fine dei dati."""
@@ -306,17 +336,22 @@ def conti(P: dict, f: float, obiettivo: float = 0.0, difesa: bool = True, prelie
         fini[fini >= G] = -1
     return _tutti(inizi, fini, float(f), float(obiettivo), int(min_giorni), float(regole[0]), float(regole[1]),
                   bool(difesa), float(protezione[0]), float(protezione[1]), bool(prelievi), int(ogni),
-                  float(cuscino), P["giorno"], P["ngiorni"], P["prossimo"], P["TW"], P["TC"], P["RC"], P["g_in"],
-                  P["g_out"], P["RW"], P["doff"], P["VW"], P["VC"], P["primo"], int(P["max_dur"]))
+                  float(cuscino), bool(mobile), float(costanza), P["giorno"], P["ngiorni"], P["prossimo"], P["TW"],
+                  P["TC"], P["RC"], P["g_in"], P["g_out"], P["RW"], P["doff"], P["VW"], P["VC"], P["primo"],
+                  int(P["max_dur"]))
 
 
 # ----------------------------------------------------------------------------- fasi, conto finanziato, catena
 
-def catena(P: dict, f1: dict, f2: dict, fin: dict | None = None, pause: tuple = PAUSE) -> pd.DataFrame:
+def catena(P: dict, f1: dict, f2: dict | None, fin: dict | None = None, pause: tuple = PAUSE) -> pd.DataFrame:
     """Da ogni giorno: fase 1 (risultati f1 di `conti`), fase 2 (f2) e, se c'è, il conto finanziato (fin, con
-    giorni=GIORNI_FIN). Ritorna una riga per giorno di partenza."""
+    giorni=GIORNI_FIN). Con f2=None la fase è una sola: il conto finanziato parte pause[1] giorni dopo la sua fine.
+    Ritorna una riga per giorno di partenza."""
     giorni, giorno = P["giorni"], P["giorno"]
     nd = giorni.size
+    if f2 is None:                    # una fase 2 finta che passa subito, nel giorno in cui finisce la fase 1
+        f2 = (np.ones(nd, np.int64), P["inizi"])
+        pause = (0, pause[1])
     e1, h1 = f1[:2]
     e2, h2 = f2[:2]
     k2 = np.full(nd, nd)
@@ -367,7 +402,7 @@ def misura_fasi(c: pd.DataFrame) -> dict:
             "fin_preso": float(fin["fin_preso"].mean()) if len(fin) else np.nan}
 
 
-def misura_fin(fin: tuple, sel: np.ndarray) -> dict:
+def misura_fin(fin: tuple, sel: np.ndarray, quota: float = QUOTA) -> dict:
     """Le misure del conto finanziato (risultati di `conti` con giorni=GIORNI_FIN) sulle partenze `sel`."""
     e, _, p, m = fin
     k = sel & (e >= 0)
@@ -376,7 +411,7 @@ def misura_fin(fin: tuple, sel: np.ndarray) -> dict:
             "p_perso": float(np.isin(e, (2, 3)).mean()), "calo_peggiore": float(m.min()),
             "preso_medio": float(p.mean()),
             "preso_mediano": float(np.median(p)), "preso_p10": float(np.percentile(p, 10)),
-            "euro_mese": float(p.mean() * SALDO * QUOTA / 12)}
+            "euro_mese": float(p.mean() * SALDO * quota / 12)}
 
 
 def margine(op: dict, simboli: list[str], da: str = DA_MARGINE, rischi=RISCHI_MARGINE) -> tuple[pd.DataFrame, ...]:
@@ -427,7 +462,29 @@ def analyse(P: dict, op: dict, simboli: list[str]) -> dict:
                            for nome, sel in sel_fasi.items()]
     righe_fin = [{"rischio": f, "cuscino": c, "variante": v, "partenze_da": nome, **misura_fin(fin[(f, c, v)], sel)}
                  for (f, c, v) in fin for nome, sel in sel_fin.items()]
+    # punto I: una fase sola
+    una = {"regole": UNA_FASE["regole"], "protezione": DIFESA_UNA, "mobile": True}
+    una_fin = {(f, v): conti(P, f, difesa=d, prelievi=True, giorni=GIORNI_FIN, costanza=UNA_FASE["costanza"], **una)
+               for f in RISCHI_FIN for v, d in (("EA", True), ("senza difesa", False))}
+    una_fin[(RIF_FIN, "regola del 30%")] = conti(P, RIF_FIN, prelievi=True, giorni=GIORNI_FIN,
+                                                 costanza=COSTANZA_PROVA, **una)
+    righe_una, catene_una, ritardi = [], {}, {}
+    for f in RISCHI_SFIDA:
+        for v, d in (("EA", True), ("senza difesa", False)):
+            r1 = conti(P, f, UNA_FASE["obiettivo"], d, min_giorni=1, costanza=UNA_FASE["costanza"], **una)
+            c = catena(P, r1, None, una_fin[(RIF_FIN, v)])
+            catene_una[(f, v)] = c
+            righe_una += [{"rischio": f, "variante": v, "partenze_da": nome, **misura_fasi(c[sel])}
+                          for nome, sel in sel_fasi.items()]
+            if v == "EA":                           # quante volte la regola del 50% sposta il passaggio
+                r0 = conti(P, f, UNA_FASE["obiettivo"], d, min_giorni=1, **una)
+                ok = (r1[0] == 1) & (r0[0] == 1) & sel_fasi["tutte"]
+                ritardi[f] = float((r1[1][ok] != r0[1][ok]).mean())
+    righe_una_fin = [{"rischio": f, "variante": v, "partenze_da": nome,
+                      **misura_fin(una_fin[(f, v)], sel, UNA_FASE["quota"])}
+                     for (f, v) in una_fin for nome, sel in sel_fin.items()]
     c = catene[(RIF_SFIDA, "EA")]
+    cu = catene_una[(RIF_UNA, "EA")]
     e, _, p, m = fin[(RIF_FIN, 0.0, "EA")]
     anni = pd.to_datetime(giorni * 86400, unit="s").year.to_numpy()
     righe_anni = []
@@ -436,6 +493,8 @@ def analyse(P: dict, op: dict, simboli: list[str]) -> dict:
         ca = c[(c["anno"] == a) & sel_fasi["tutte"]]
         if len(ca):
             r.update({k: v for k, v in misura_fasi(ca).items() if k in ("partenze", "p_passa", "giorni_med")})
+            mu = misura_fasi(cu[(cu["anno"] == a) & sel_fasi["tutte"]])
+            r.update({"una_passa": mu["p_passa"], "una_giorni": mu["giorni_med"]})
         k = (anni == a) & (e >= 0)
         if k.any():
             r.update({"fin_partenze": int(k.sum()), "fin_perso": float(np.isin(e[k], (2, 3)).mean()),
@@ -444,6 +503,7 @@ def analyse(P: dict, op: dict, simboli: list[str]) -> dict:
     valore, leve = margine(op, simboli)
     return {"fasi": pd.DataFrame(righe_fasi), "fin": pd.DataFrame(righe_fin), "anni": pd.DataFrame(righe_anni),
             "valore": valore, "leve": leve, "catena_rif": c, "n_op": int(op["R"].size),
+            "una": pd.DataFrame(righe_una), "una_fin": pd.DataFrame(righe_una_fin), "ritardi": ritardi,
             "primo_giorno": int(giorni[sel_fasi["tutte"]].min()), "ultimo_dato": int(P["giorno"][-1])}
 
 
@@ -491,21 +551,33 @@ def report(res: dict) -> str:
     def fin(nome: str, c: float = 0.0, v: str = "EA") -> pd.DataFrame:
         return fi[(fi["partenze_da"] == nome) & (fi["variante"] == v) & (fi["cuscino"] == c)].set_index("rischio")
 
+    ua, uf = res["una"], res["una_fin"]
+
+    def una(nome: str, v: str = "EA") -> pd.DataFrame:
+        return ua[(ua["partenze_da"] == nome) & (ua["variante"] == v)].set_index("rischio")
+
+    def una_fin(nome: str, v: str = "EA") -> pd.DataFrame:
+        return uf[(uf["partenze_da"] == nome) & (uf["variante"] == v)].set_index("rischio")
+
     t, tv = fasi("tutte"), fasi("verifica")
     r, rv = t.loc[RIF_SFIDA], tv.loc[RIF_SFIDA]
     f0, f0v, f09 = fin("tutte").loc[RIF_FIN], fin("verifica").loc[RIF_FIN], fin("tutte", v="EA 9%").loc[RIF_FIN]
     f15 = fin("tutte").loc[RISCHI_FIN[1]]
+    u, uv = una("tutte"), una("verifica")
+    ru, ruv = u.loc[RIF_UNA], uv.loc[RIF_UNA]
+    g0, g30 = una_fin("tutte").loc[RIF_FIN], una_fin("tutte", "regola del 30%").loc[RIF_FIN]
     duri = an[an["p_passa"].notna() & (an["p_passa"] < 0.4)]
     calo = float(an["fin_calo"].min())
     peggio = an.loc[an["fin_calo"] <= calo + 0.002, "anno"].astype(int).tolist() if np.isfinite(calo) else []
     persi = "non si è mai perso" if f0["p_perso"] == 0 else f"si perde {_su100(f0['p_perso'])}"
-    L = ["# Il paniere grande su un conto prop da 100.000 (due fasi)", "",
+    persi_u = "non si è mai perso" if g0["p_perso"] == 0 else f"si perde {_su100(g0['p_perso'])}"
+    L = ["# Il paniere grande su un conto prop da 100.000", "",
          "Il paniere grande (punto 29 del README, con i costi doppi) su un conto di una prop a due fasi con regole "
          "tipo FTMO: obiettivo +10% e poi +5%, perdita del giorno 5%, perdita massima 10%, almeno 4 giorni. Le regole "
          "dello studio sono in `research/paniere_prop.py`. Il conto è valutato ora per ora con le operazioni vere nel "
          "loro ordine, e le perdite aperte al prezzo peggiore di ogni ora. L'EA è `mt5/PaniereGrande.mq5` con la "
          f"difesa per le prop: chiude tutto a −{fb._n(100 * DIFESA[0], 1)}% nel giorno (e riparte il giorno dopo) e a "
-         f"−{fb._n(100 * DIFESA[1], 1)}% in tutto.", "",
+         f"−{fb._n(100 * DIFESA[1], 1)}% in tutto. Più in basso, la prova a una fase sola.", "",
          f"Operazioni del paniere: {fb._n(res['n_op'])}. Partenze: ogni giorno dal {_data(res['primo_giorno'])}. "
          f"Prezzi fino al {_data(res['ultimo_dato'])}.", "",
          "## In breve", "",
@@ -525,6 +597,12 @@ def report(res: dict) -> str:
              f"**{_euro(f0['euro_mese'])} al mese** (dal 2023: {_euro(f0v['euro_mese'])}).")
     L += ["- **Per 2.000-3.000 € al mese servono 2-3 conti da 100.000.** Con lo stesso EA i conti vanno su e giù "
           "insieme: se uno si perde, di solito si perdono tutti.",
+          "- **Con la prova a una fase sola** (perdita del giorno 3%, perdita massima che sale con il conto, regola "
+          f"del 50%, il 90% al trader): con lo {_r(RIF_UNA)} a operazione si passa {_su100(ru['p_passa'])} (dal 2023: "
+          f"{int(round(100 * ruv['p_passa']))} su 100) e servono in mediana {_gg(ru['giorni_med'])} giorni, contro "
+          f"{_gg(t.loc[RIF_UNA, 'giorni_med'])} delle due fasi con lo stesso rischio. Nel conto finanziato con lo "
+          f"{_r(RIF_FIN)} {persi_u} e con il 90% sono circa {_euro(g0['euro_mese'])} al mese. L'EA va impostato con "
+          f"la difesa del giorno al {fb._n(100 * DIFESA_UNA[0], 1)}%.",
           f"- **Più rischio nel conto finanziato rende di più, ma il conto si perde più spesso:** con lo "
           f"{_r(RISCHI_FIN[1])} si preleva il {fb._n(100 * f15['preso_medio'], 1)}% in 12 mesi, ma il conto si perde "
           f"{_su100(f15['p_perso'])}.",
@@ -570,14 +648,50 @@ def report(res: dict) -> str:
                      f"{_pp(fin('tutte', c, 'senza difesa').loc[f, 'p_perso'])} |")
     L += ["", f"Partenze: {fb._n(fin('tutte')['partenze'].iloc[0])} (dal 2023: "
           f"{fb._n(fin('verifica')['partenze'].iloc[0])}).", "",
+          "## Una fase sola", "",
+          "Aggiunta dopo, su domanda (punto I delle regole): la prova a una fase sola con regole tipo FTMO di fine "
+          "2026. Obiettivo +10% in una fase, nessun minimo di giorni; perdita del giorno 3%; perdita massima 10% "
+          "contata dal saldo più alto di inizio giorno (sale con il conto e non scende; dopo un prelievo riparte dal "
+          "saldo iniziale); regola del 50%: il giorno migliore (guadagno chiuso) non può superare metà del guadagno "
+          "totale, per passare e per prelevare. La prop paga il 90%. L'EA ha la difesa del giorno al "
+          f"{fb._n(100 * DIFESA_UNA[0], 1)}%; la sua perdita massima resta fissa a −{fb._n(100 * DIFESA_UNA[1], 1)}% "
+          "dal saldo iniziale, quindi non segue il limite che sale.", "",
+          "| Rischio a operazione | Passa | Rotte | Ferme | Giorni (mediana) | 9 volte su 10 meno di | Dal 2023: passa "
+          "| Dal 2023: giorni | Senza difesa: passa | Due fasi: passa | Due fasi: giorni |",
+          "|---|---|---|---|---|---|---|---|---|---|---|"]
+    us = una("tutte", "senza difesa")
+    for f in RISCHI_SFIDA:
+        a, b = u.loc[f], uv.loc[f]
+        L.append(f"| {_r(f)} | **{_pp(a['p_passa'])}** | {_pp(a['p_rotta'])} | {_pp(a['p_ferma'])} | "
+                 f"{_gg(a['giorni_med'])} | {_gg(a['giorni_p90'])} | {_pp(b['p_passa'])} | {_gg(b['giorni_med'])} | "
+                 f"{_pp(us.loc[f, 'p_passa'])} | {_pp(t.loc[f, 'p_passa'])} | {_gg(t.loc[f, 'giorni_med'])} |")
+    L += ["", "*Giorni*: dalla partenza al conto finanziato, che parte 3 giorni dopo la fine della prova. Con lo "
+          f"{_r(RIF_UNA)}, al primo +10% la regola del 50% non è rispettata in "
+          f"{int(round(100 * res['ritardi'][RIF_UNA]))} passaggi su 100: il conto va avanti e passa più tardi. L'EA "
+          "invece si ferma all'obiettivo: in quei casi va fatto ripartire con un obiettivo più alto.", "",
+          "Il conto finanziato a una fase, per 12 mesi, con i prelievi ogni 14 giorni e la regola del 50%:", "",
+          "| Rischio a operazione | Perso in 12 mesi | Calo peggiore | Prelevato (media) | € al mese (90%, conto da "
+          "100.000) | Dal 2023: perso | Dal 2023: prelevato | Senza difesa: perso | Due fasi: € al mese (80%) |",
+          "|---|---|---|---|---|---|---|---|---|"]
+    gf, gfv, gs = una_fin("tutte"), una_fin("verifica"), una_fin("tutte", "senza difesa")
+    for f in RISCHI_FIN:
+        a, b = gf.loc[f], gfv.loc[f]
+        L.append(f"| {_r(f)} | **{_pp(a['p_perso'])}** | {_calo(a['calo_peggiore'])} | "
+                 f"{fb._n(100 * a['preso_medio'], 1)}% | {_euro(a['euro_mese'])} | {_pp(b['p_perso'])} | "
+                 f"{fb._n(100 * b['preso_medio'], 1)}% | {_pp(gs.loc[f, 'p_perso'])} | "
+                 f"{_euro(fin('tutte').loc[f, 'euro_mese'])} |")
+    L += ["", f"Con la regola al 30% per i prelievi, con lo {_r(RIF_FIN)}: si preleva il "
+          f"{fb._n(100 * g30['preso_medio'], 1)}% in 12 mesi, circa {_euro(g30['euro_mese'])} al mese.", "",
           "## Anno per anno", "",
-          f"Le due fasi con lo {_r(RIF_SFIDA)} e il conto finanziato con lo {_r(RIF_FIN)}, per anno di partenza "
-          "(con la difesa).", "",
-          "| Anno di partenza | Passa le due fasi | Giorni (mediana) | Conto finanziato perso in 12 mesi | Calo "
-          "peggiore | Prelevato in 12 mesi (media) |", "|---|---|---|---|---|---|"]
+          f"Le due fasi con lo {_r(RIF_SFIDA)}, la fase unica con lo {_r(RIF_UNA)} e il conto finanziato delle due "
+          f"fasi con lo {_r(RIF_FIN)}, per anno di partenza (con la difesa).", "",
+          f"| Anno di partenza | Passa le due fasi | Giorni (mediana) | Una fase ({_r(RIF_UNA)}): passa | Una fase: "
+          "giorni | Conto finanziato perso in 12 mesi | Calo peggiore | Prelevato in 12 mesi (media) |",
+          "|---|---|---|---|---|---|---|---|"]
     for _, a in an.iterrows():
         pr = a.get("fin_preso", np.nan)
         L.append(f"| {int(a['anno'])} | {_pp(a.get('p_passa', np.nan))} | {_gg(a.get('giorni_med', np.nan))} | "
+                 f"{_pp(a.get('una_passa', np.nan))} | {_gg(a.get('una_giorni', np.nan))} | "
                  f"{_pp(a.get('fin_perso', np.nan))} | {_calo(a.get('fin_calo', np.nan))} | "
                  f"{'–' if not np.isfinite(pr) else fb._n(100 * pr, 1) + '%'} |")
     va, le = res["valore"], res["leve"]
@@ -602,7 +716,9 @@ def report(res: dict) -> str:
           "lo spread del suo server possono essere diversi.",
           "- **Regole della prop:** quelle di oggi delle prop più note, semplificate (per esempio i giorni minimi sono "
           "giorni di calendario con i prezzi). Le regole su notizie e posizioni tenute nel fine settimana cambiano da "
-          "conto a conto: per un EA che tiene le posizioni più giorni serve un conto che lo permetta.",
+          "conto a conto: per un EA che tiene le posizioni più giorni serve un conto che lo permetta. Per la fase "
+          "unica le pagine della prop non sono chiare su tutto (quando si preleva, la regola del 50% o del 30% sui "
+          "prelievi).",
           "- **Il conto finanziato non cresce:** niente aumenti del conto e niente quote più alte nel tempo.",
           "- **Molti conti con lo stesso EA** non dividono il rischio: perdono negli stessi giorni.",
           "- I risultati passati non garantiscono quelli futuri. Una parte del guadagno del paniere può essere "
@@ -615,19 +731,22 @@ def plot(res: dict, path: Path) -> None:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    fa, fi = res["fasi"], res["fin"]
+    fa, fi, ua = res["fasi"], res["fin"], res["una"]
     fig, (a1, a2, a3) = plt.subplots(1, 3, figsize=(15, 4.8))
     x = [100 * f for f in RISCHI_SFIDA]
-    for nome, colore, et in (("tutte", BLU, "partenze dal 2010"), ("verifica", ARANCIO, "partenze dal 2023")):
-        t = fa[(fa["partenze_da"] == nome) & (fa["variante"] == "EA")].set_index("rischio").loc[list(RISCHI_SFIDA)]
-        a1.plot(x, 100 * t["p_passa"], color=colore, lw=2, marker="o", ms=5, label=et)
-        a2.plot(x, t["giorni_med"], color=colore, lw=2, marker="o", ms=5, label=et)
+    for tab, nome, colore, stile, et in ((fa, "tutte", BLU, "-", "due fasi, partenze dal 2010"),
+                                        (fa, "verifica", ARANCIO, "-", "due fasi, partenze dal 2023"),
+                                        (ua, "tutte", BLU, "--", "una fase, partenze dal 2010")):
+        t = tab[(tab["partenze_da"] == nome) & (tab["variante"] == "EA")].set_index("rischio").loc[list(RISCHI_SFIDA)]
+        mk = "o" if stile == "-" else "s"
+        a1.plot(x, 100 * t["p_passa"], color=colore, lw=2, ls=stile, marker=mk, ms=5, label=et)
+        a2.plot(x, t["giorni_med"], color=colore, lw=2, ls=stile, marker=mk, ms=5, label=et)
     a1.set_ylim(0, 105)
-    a1.set_title("Su 100 partenze, quante passano le due fasi", color=INK, fontsize=10.5, loc="left")
+    a1.set_title("Su 100 partenze, quante passano la prova", color=INK, fontsize=10.5, loc="left")
     a2.set_ylim(bottom=0)
     a2.set_title("Giorni fino al conto finanziato (mediana)", color=INK, fontsize=10.5, loc="left")
     for a in (a1, a2):
-        a.set_xlabel("rischio a operazione nelle due fasi (%)", color=INK2, fontsize=9)
+        a.set_xlabel("rischio a operazione nella prova (%)", color=INK2, fontsize=9)
         a.set_xticks(x)
         a.set_xticklabels([fb._n(v, 2) for v in x])
         a.legend(frameon=False, fontsize=8.5)
@@ -643,15 +762,15 @@ def plot(res: dict, path: Path) -> None:
     a3.set_xticks(pos)
     a3.set_xticklabels([f"rischio {_r(f)}" for f in RISCHI_FIN])
     a3.set_ylabel("% del conto / % dei conti", color=INK2, fontsize=9)
-    a3.set_title("Conto finanziato, partenze dal 2010", color=INK, fontsize=10.5, loc="left")
+    a3.set_title("Conto finanziato delle due fasi, partenze dal 2010", color=INK, fontsize=10.5, loc="left")
     a3.legend(frameon=False, fontsize=8.5, loc="upper left")
     for a in (a1, a2, a3):
         a.grid(axis="y", color=GRID, lw=0.8)
         a.set_axisbelow(True)
         a.spines[["top", "right"]].set_visible(False)
         a.tick_params(colors=INK2, labelsize=8.5)
-    fig.suptitle("Il paniere grande su un conto prop da 100.000 a due fasi (con la difesa dell'EA)", color=INK,
-                 fontsize=13, x=0.02, ha="left")
+    fig.suptitle("Il paniere grande su un conto prop da 100.000, a due fasi e a una fase (con la difesa dell'EA)",
+                 color=INK, fontsize=13, x=0.02, ha="left")
     fig.subplots_adjust(left=0.05, right=0.985, top=0.85, bottom=0.12, wspace=0.22)
     fig.savefig(path, dpi=200)
     plt.close(fig)
