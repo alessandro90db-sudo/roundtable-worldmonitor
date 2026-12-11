@@ -76,6 +76,32 @@ def test_basket_ea_matches_the_studies_trade_by_trade():
     assert "ESITO: OK" in res.stdout
 
 
+@needs_gpp
+def test_basket_ea_best_day_rule_on_a_handwritten_history(tmp_path):
+    """La regola del giorno migliore dell'EA (prove a una fase), tradotta in C++, su una storia del conto scritta a
+    mano: ogni risposta dell'EA e' quella della regola scritta da capo in Python."""
+    sys.path.insert(0, str(ROOT))
+    from mt5.tools.ea_paniere_test import prova_storia
+    assert prova_storia(tmp_path)
+
+
+def test_best_day_rule_check_of_the_basket_simulator():
+    """Il controllo della regola del giorno migliore usato dalla prova dell'EA, su operazioni scritte a mano."""
+    sys.path.insert(0, str(ROOT))
+    import pandas as pd
+    from mt5.tools.ea_paniere_test import regola_giorno_migliore
+    D = 20000 * 86400                                       # mezzanotte del server di un giorno qualunque
+    ea = pd.DataFrame({"t_in": [D - 7200, D, D + 86400, D + 2 * 86400],
+                       "t_out": [D + 1800, D + 7200, D + 86400 + 7200, -1],      # alle 00:30: il giorno prima
+                       "dir": [1, -1, 1, 1], "p_in": [100.0, 200.0, 100.0, 100.0],
+                       "p_out": [130.0, 190.0, 105.0, 100.0], "vol": [1.0, 2.0, 4.0, 1.0]})
+    # risultati chiusi: +30 il giorno prima di D, +20 il giorno D, +20 il giorno dopo; l'ultima e' ancora aperta
+    oggi, ieri = D + 2 * 86400 + 7200, D + 86400 + 10800
+    m = regola_giorno_migliore(ea, [(oggi, 1100.0), (oggi, 1150.0), (ieri, 1100.0)], ora=1, quota=0.5, saldo=1000.0)
+    # 50% di 100 meno il giorno migliore 30; 50% di 150 meno oggi 80; 50% di 100 meno oggi 50 (chiusi prima: 50)
+    assert m.tolist() == [20.0, -5.0, 0.0]
+
+
 def test_ftmo_variant_is_generated_from_main_ea():
     sys.path.insert(0, str(ROOT))
     from mt5.tools.make_ftmo_variant import DST, make

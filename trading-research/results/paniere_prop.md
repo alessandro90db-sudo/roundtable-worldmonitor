@@ -58,7 +58,7 @@ Aggiunta dopo, su domanda (punto I delle regole): la prova a una fase sola con r
 | 0,4% | **47%** | 47% | 6,1% | 32 | 75 | 43% | 28 | 44% | 62% | 58 |
 | 0,5% | **34%** | 60% | 6,0% | 23 | 52 | 22% | 14 | 32% | 50% | 43 |
 
-*Giorni*: dalla partenza al conto finanziato, che parte 3 giorni dopo la fine della prova. Con lo 0,2%, al primo +10% la regola del 50% non è rispettata in 5 passaggi su 100: il conto va avanti e passa più tardi. L'EA invece si ferma all'obiettivo: in quei casi va fatto ripartire con un obiettivo più alto.
+*Giorni*: dalla partenza al conto finanziato, che parte 3 giorni dopo la fine della prova. Con lo 0,2%, al primo +10% la regola del 50% non è rispettata in 5 passaggi su 100: il conto va avanti e passa più tardi. L'EA fa lo stesso: con `InpPropCostanza` all'obiettivo si ferma solo quando la regola è rispettata. Nella guida dell'EA obiettivo e regola hanno un piccolo margine per le commissioni d'uscita (+10,2% e 48%): con lo 0,2% si passa 80 volte su 100 in 90 giorni (mediana).
 
 Il conto finanziato a una fase, per 12 mesi, con i prelievi ogni 14 giorni e la regola del 50%:
 

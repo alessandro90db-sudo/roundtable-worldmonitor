@@ -437,6 +437,12 @@ backtest ed esperimenti su dati reali (oro e cripto, archivio pubblico di Binanc
       88 giorni invece di 148. Con rischi più alti va peggio delle due fasi (con lo 0,4%: 47
       volte su 100 invece di 62). Nel conto finanziato con lo 0,1% non si è mai perso: circa
       1.010 € al mese per 100.000. L'EA va impostato con la difesa del giorno al 2,5%.
+    - **L'EA controlla da solo la regola del giorno migliore** (`InpPropCostanza`, aggiunto
+      dopo): all'obiettivo legge la storia del conto e, se un giorno vale troppo, continua a
+      operare; si ferma appena la regola è rispettata. Nel simulatore dell'EA si ferma sempre al
+      primo momento giusto, anche con i riavvii. Nella guida obiettivo e regola hanno un piccolo
+      margine per le commissioni d'uscita (+10,2% e 48%): con lo 0,2% si passa 80 volte su 100
+      in 90 giorni.
     - Regole all'inizio di [`research/paniere_prop.py`](research/paniere_prop.py), scritte
       dopo prove veloci con le stesse misure; il −9,5% dell'EA è stato scelto dopo aver visto
       che il −9% fermava conti che non si sarebbero rotti
@@ -485,14 +491,14 @@ Dettagli e tabelle: [`results/propsim_results.md`](results/propsim_results.md),
 | `mt5/` | **EA per MetaTrader 5** `TrendPortfolio_PropGuard.mq5`: portafoglio trend following multi-strumento con volatilità obiettivo e protezione delle regole prop. Guida in italiano in [`mt5/LEGGIMI.md`](mt5/LEGGIMI.md). C'è anche `TargetPiccolo_Ritracciamento.mq5` (target piccolo con chiusura delle perdenti sul rimbalzo, solo per prove in demo; guida in [`mt5/LEGGIMI_TargetPiccolo.md`](mt5/LEGGIMI_TargetPiccolo.md)) e lo script `EsportaDati.mq5`, che salva i prezzi (barre da 1 minuto, 1 ora o 1 giorno) e i costi veri dei simboli scritti in un elenco; la prima esportazione (16 simboli, barre da 1 minuto) è usata nel punto 21, la seconda (barre da 1 ora dal 2007) servirà al punto 22 (guida in [`mt5/LEGGIMI_EsportaDati.md`](mt5/LEGGIMI_EsportaDati.md)). Lo script `EsportaSecondi.mq5` ricava dai tick le barre da 1 secondo di un simbolo, per studiare lo scalping di pochi secondi (guida in [`mt5/LEGGIMI_EsportaSecondi.md`](mt5/LEGGIMI_EsportaSecondi.md)). `PaniereGrande.mq5` segue le 35 idee del paniere grande (punto 29) sullo stesso conto, con una difesa per i conti prop (punto 30) (guida in [`mt5/LEGGIMI_PaniereGrande.md`](mt5/LEGGIMI_PaniereGrande.md)). In `mt5/tools/` ci sono il controllo di sintassi con g++, tre mini-simulatori che eseguono la logica degli EA e la confrontano con Python (quello del paniere grande con le funzioni degli studi, operazione per operazione) e un finto terminale che controlla i file scritti dallo script di esportazione. |
 | `data/` | Downloader dell'archivio pubblico Binance (`data.binance.vision`): candele, funding e tick (scambi aggregati). `fred.py` scarica i tassi d'interesse storici dall'archivio pubblico FRED e scrive `tassi.csv`, l'unico file di dati nel repository (serve al punto 22). Gli altri dati scaricati non vengono versionati. |
 | `results/` | Tabelle e grafici generati. |
-| `tests/` | 255 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); gli EA hanno la stessa logica della versione Python (quelli del target piccolo e del paniere grande operazione per operazione) e le protezioni funzionano. |
+| `tests/` | 257 test: le simulazioni coincidono con la teoria, ad esempio D/(D+T) ed e^(−T/D); gli EA hanno la stessa logica della versione Python (quelli del target piccolo e del paniere grande operazione per operazione) e le protezioni funzionano. |
 
 ## Uso
 
 ```bash
 cd trading-research
 pip install -r requirements.txt
-python -m pytest                                   # 255 test
+python -m pytest                                   # 257 test
 
 # dati (oro: PAXG e XAUUSDT perpetual; cripto giornaliere)
 python -m data.binance --market um   --symbol XAUUSDT  --interval 1m --start 2025-12 --end 2026-11

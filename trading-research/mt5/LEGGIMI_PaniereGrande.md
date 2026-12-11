@@ -78,6 +78,7 @@ Numeri degli studi dal 2007, con i costi doppi (uno spread in più a ogni operaz
 | `InpPropPerditaGiorno` | 4 | Chiude tutto, fino al giorno dopo, se il conto perde questo % del saldo iniziale nel giorno |
 | `InpPropPerditaMax` | 9,5 | Chiude tutto e si ferma quando il conto è questo % sotto il saldo iniziale |
 | `InpPropObiettivo` | 0 | Chiude tutto e si ferma quando il conto guadagna questo % (0 = mai) |
+| `InpPropCostanza` | 0 | All'obiettivo si ferma solo se il giorno migliore vale al massimo questo % del guadagno (0 = no; 48 per le prove a una fase, vedi sotto) |
 | `InpPropOraGiorno` | 1 | Ora del server in cui riparte il giorno della prop (1 = mezzanotte in Europa centrale) |
 
 ## Conto prop (100.000, due fasi)
@@ -90,10 +91,16 @@ Per i conti delle prop l'EA ha una **difesa**, che si accende scrivendo il saldo
   dopo. Il giorno riparte all'ora `InpPropOraGiorno` del server.
 - **Perdita massima** (`InpPropPerditaMax`, 9,5%): se il conto scende del 9,5% sotto il saldo
   iniziale, l'EA chiude tutto e si ferma.
-- **Obiettivo** (`InpPropObiettivo`): nelle fasi di valutazione, quando il conto arriva al
-  +10% (fase 1) o al +5% (fase 2), l'EA chiude tutto e si ferma. Nel conto finanziato: 0.
+- **Obiettivo** (`InpPropObiettivo`): nelle fasi di valutazione, quando il conto arriva
+  all'obiettivo (+10% nella fase 1, +5% nella fase 2, più un piccolo margine), l'EA chiude
+  tutto e si ferma. Nel conto finanziato: 0.
+- **Giorno migliore** (`InpPropCostanza`): serve solo nelle prove a una fase (vedi sotto).
+  Nelle due fasi resta a 0.
 - I limiti dell'EA vanno messi **appena sotto** quelli della prop (che di solito chiude il conto
   al 5% nel giorno e al 10% in tutto): servono contro i crolli veloci e gli slittamenti.
+- L'obiettivo va messo **appena sopra** quello della prop (10,2 invece di 10): quando si ferma,
+  l'EA chiude tutto e paga le commissioni d'uscita e qualche slittamento. Nei numeri cambia
+  poco (circa 2 giorni in più).
 - Lo stato della difesa è salvato per numero di conto: un conto nuovo (per esempio la fase 2)
   riparte da zero.
 - **Per far ripartire l'EA dopo che si è fermato:** in MetaTrader premi F3 (variabili globali)
@@ -104,7 +111,7 @@ Impostazioni consigliate:
 | Parametro | Fase 1 | Fase 2 | Conto finanziato |
 |---|---|---|---|
 | `InpPropSaldo` | 100000 | 100000 | 100000 |
-| `InpPropObiettivo` | 10 | 5 | 0 |
+| `InpPropObiettivo` | 10,2 | 5,2 | 0 |
 | `InpRischio` | 0,25 | 0,25 | 0,1 |
 | `InpPropPerditaGiorno` | 4 | 4 | 4 |
 | `InpPropPerditaMax` | 9,5 | 9,5 | 9,5 |
@@ -131,7 +138,8 @@ e per prelevare. Di solito al trader va una quota più alta (90%).
 | Parametro | Prova a una fase | Conto finanziato |
 |---|---|---|
 | `InpPropSaldo` | 100000 | 100000 |
-| `InpPropObiettivo` | 10 | 0 |
+| `InpPropObiettivo` | 10,2 | 0 |
+| `InpPropCostanza` | **48** | 0 |
 | `InpRischio` | 0,2 | 0,1 |
 | `InpPropPerditaGiorno` | **2,5** | **2,5** |
 | `InpPropPerditaMax` | 9,5 | 9,5 |
@@ -144,10 +152,17 @@ e per prelevare. Di solito al trader va una quota più alta (90%).
 - Con lo 0,2% si passa circa 4 volte su 5, in circa 3 mesi (le due fasi con lo 0,25%: 3 volte
   su 4 in circa 3-4 mesi). Nel conto finanziato con lo 0,1% circa 1.010 € al mese su 100.000
   con il 90%. **Non alzare il rischio:** con lo 0,4% si passa meno di una volta su due.
-- **Regola del giorno migliore:** se all'obiettivo la prop dice che la regola non è
-  rispettata, l'EA si è già fermato. Cancella `PG880000_<numero del conto>_propFine` (F3) e
-  rimetti l'EA con un obiettivo più alto: almeno il doppio del giorno migliore, che la prop
-  mostra nella pagina dei risultati. Con lo 0,2% succede circa 5 volte su 100.
+- **Regola del giorno migliore** (`InpPropCostanza`): all'obiettivo l'EA guarda da solo
+  quanto ha guadagnato ogni giorno (dalla storia del conto, con swap e commissioni; oggi anche
+  le posizioni aperte). Se il giorno migliore vale più del 48% del guadagno, l'EA **non si
+  ferma** e continua a operare come prima; si ferma appena la regola è rispettata. Lo scrive
+  nella scheda Esperti e sul grafico ("obiettivo raggiunto, continuo per la regola del giorno
+  migliore"). Con lo 0,2% succede circa 5 volte su 100 e la prova finisce più tardi. Il 48%
+  invece del 50% della prop lascia un margine per le commissioni d'uscita.
+- Quando l'EA si ferma, controlla nella pagina dei risultati della prop che obiettivo e regola
+  risultino rispettati. Se la regola non lo è (per esempio per uno slittamento forte), cancella
+  `PG880000_<numero del conto>_propFine` (F3) e rimetti l'EA con `InpPropCostanza` più basso
+  (per esempio 45).
 
 Prima di comprare una prova:
 
@@ -202,6 +217,12 @@ mercati chiusi (nel fine settimana).
   spesso (perdita del giorno 1%: 498 giorni bloccati; obiettivo 3%; perdita massima 0,5%):
   ogni volta l'EA scatta al livello giusto, chiude tutto, non apre più fino al giorno dopo (o
   si ferma) e fa le stesse cose anche con i riavvii.
+- **Regola del giorno migliore:** nel simulatore, con l'obiettivo al 3% e la regola al 50%,
+  l'EA tocca l'obiettivo il 3 gennaio 2024 (+4,07%), vede che il giorno migliore vale più di
+  metà del guadagno e continua; si ferma il 5 gennaio a +7,04%, al primo momento in cui la
+  regola è rispettata (controllata a parte sulle operazioni chiuse), anche con i riavvii. Su
+  una storia del conto scritta a mano (giorni che ripartono all'1 di notte, swap e
+  commissioni, un prelievo) l'EA dà sempre la risposta giusta.
 - **Non verificato:** la compilazione finale in MetaEditor, lo spread e gli slittamenti del
   tuo broker. Prima di usarlo prova lo **Strategy Tester** di MT5 ("Ogni tick basato su
   tick reali", in inglese *Every tick based on real ticks*) e poi qualche settimana in demo.

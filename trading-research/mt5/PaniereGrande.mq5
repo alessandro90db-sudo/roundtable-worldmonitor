@@ -29,8 +29,14 @@
 //|   Max%, chiude tutto e si ferma.                                 |
 //| - Obiettivo (fasi di valutazione): sopra il saldo iniziale piu'  |
 //|   InpPropObiettivo%, chiude tutto e si ferma.                    |
+//| - Giorno migliore (prove a una fase): con InpPropCostanza > 0,   |
+//|   all'obiettivo si ferma solo se nessun giorno della prop ha     |
+//|   guadagnato piu' di InpPropCostanza% del guadagno totale (oggi  |
+//|   con i risultati aperti). Se no continua a operare.             |
 //| - I limiti dell'EA vanno messi appena SOTTO quelli della prop    |
-//|   (es. 4% e 9,5% se la prop chiude il conto al 5% e al 10%).     |
+//|   (es. 4% e 9,5% se la prop chiude il conto al 5% e al 10%);     |
+//|   obiettivo e giorno migliore con un piccolo margine (es. 10,2%  |
+//|   e 48%): quando chiude tutto l'EA paga le commissioni d'uscita. |
 //|                                                                  |
 //| PREZZI                                                           |
 //| - Gli studi usano il bid. Chi compra entra all'ask: l'ordine     |
@@ -90,6 +96,7 @@ input double InpPropSaldo = 0.0;          // Saldo iniziale del conto prop (es. 
 input double InpPropPerditaGiorno = 4.0;  // Chiude tutto se perde questo % del saldo iniziale da inizio giorno
 input double InpPropPerditaMax = 9.5;     // Chiude tutto e si ferma questo % sotto il saldo iniziale
 input double InpPropObiettivo = 0.0;      // Chiude tutto e si ferma a questo % di guadagno (0 = mai)
+input double InpPropCostanza = 0.0;       // All'obiettivo: giorno migliore al massimo questo % del guadagno (0 = no)
 input int    InpPropOraGiorno = 1;        // Ora del server in cui la prop fa ripartire il giorno (0-23)
 
 //====================================================================
@@ -292,6 +299,12 @@ long   g_propGiorno = -1;         // giorno della prop in corso
 double g_propInizio = 0.0;        // saldo all'inizio del giorno della prop
 long   g_propBlocco = -1;         // giorno fermato dalla perdita del giorno
 string g_propFine = "";           // perche' l'EA si e' fermato (perdita massima, obiettivo); vuoto = attivo
+// regola del giorno migliore (dalla storia del conto, ricalcolata al piu' una volta al minuto e a ogni giorno nuovo)
+double g_propMeglio = 0.0;        // il giorno migliore prima di oggi (risultati chiusi)
+double g_propBaseOggi = 0.0;      // saldo all'inizio di oggi: il risultato di oggi e' il conto meno questo
+long   g_propStoria = -1;         // giorno della prop dell'ultimo calcolo
+datetime g_propControllo = 0;     // ora dell'ultimo calcolo
+long   g_propAvviso = -1;         // giorno in cui l'EA ha gia' scritto nel log che aspetta la regola
 
 //====================================================================
 // UTILITA'
@@ -793,6 +806,74 @@ long GiornoProp(datetime t) { return ((long)t - (long)InpPropOraGiorno * 3600) /
 
 string FineProp(int codice) { return codice == 1 ? "perdita massima" : "obiettivo raggiunto"; }
 
+// Dalla storia del conto: il risultato chiuso (profitto, swap, commissioni) di ogni giorno della prop dopo l'ultima
+// operazione sul saldo (deposito, prelievo). Tiene il giorno migliore prima di oggi e il saldo all'inizio di oggi.
+bool StoriaProp(long oggi)
+{
+   if (!HistorySelect(0, TimeCurrent() + 86400))
+      return false;
+   int n = HistoryDealsTotal();
+   datetime da = 0;                                        // ultima operazione sul saldo
+   long primo = oggi;                                      // primo giorno con un'operazione
+   for (int k = 0; k < n; k++)
+   {
+      ulong t = HistoryDealGetTicket(k);
+      if (t == 0)
+         continue;
+      long tipo = HistoryDealGetInteger(t, DEAL_TYPE);
+      datetime q = (datetime)HistoryDealGetInteger(t, DEAL_TIME);
+      if (tipo == DEAL_TYPE_BALANCE && q > da)
+         da = q;
+      if ((tipo == DEAL_TYPE_BUY || tipo == DEAL_TYPE_SELL) && GiornoProp(q) < primo)
+         primo = GiornoProp(q);
+   }
+   int giorni = (int)(oggi - primo + 1);
+   double somme[];
+   ArrayResize(somme, giorni);
+   ArrayInitialize(somme, 0.0);
+   for (int k = 0; k < n; k++)
+   {
+      ulong t = HistoryDealGetTicket(k);
+      if (t == 0)
+         continue;
+      long tipo = HistoryDealGetInteger(t, DEAL_TYPE);
+      datetime q = (datetime)HistoryDealGetInteger(t, DEAL_TIME);
+      long g = GiornoProp(q);
+      if ((tipo != DEAL_TYPE_BUY && tipo != DEAL_TYPE_SELL) || q < da || g > oggi)
+         continue;
+      somme[(int)(g - primo)] += HistoryDealGetDouble(t, DEAL_PROFIT) + HistoryDealGetDouble(t, DEAL_SWAP) +
+                                 HistoryDealGetDouble(t, DEAL_COMMISSION) + HistoryDealGetDouble(t, DEAL_FEE);
+   }
+   g_propMeglio = 0.0;
+   for (int k = 0; k < giorni - 1; k++)
+      g_propMeglio = MathMax(g_propMeglio, somme[k]);
+   g_propBaseOggi = AccountInfoDouble(ACCOUNT_BALANCE) - somme[giorni - 1];
+   g_propStoria = oggi;
+   g_propControllo = TimeCurrent();
+   return true;
+}
+
+// Regola del giorno migliore (prove a una fase): all'obiettivo l'EA si ferma solo se nessun giorno della prop (oggi
+// con i risultati aperti, che l'EA chiuderebbe) supera InpPropCostanza% del guadagno totale. Se no continua.
+bool GiornoMiglioreOk(long g, double conto)
+{
+   if (!(InpPropCostanza > 0.0))
+      return true;
+   if ((g != g_propStoria || TimeCurrent() - g_propControllo >= 60) && !StoriaProp(g))
+      return false;
+   double guadagno = conto - InpPropSaldo;
+   double meglio = MathMax(g_propMeglio, conto - g_propBaseOggi);
+   if (meglio <= guadagno * InpPropCostanza / 100.0)
+      return true;
+   if (g_propAvviso != g)
+   {
+      g_propAvviso = g;
+      PrintFormat("PaniereGrande: conto prop %.2f, obiettivo raggiunto ma il giorno migliore (%.2f) supera il %.0f%% "
+                  "del guadagno (%.2f): continuo", conto, meglio, InpPropCostanza, guadagno);
+   }
+   return false;
+}
+
 // true = adesso l'EA non deve aprire niente (giorno fermato o EA fermo).
 bool DifesaProp()
 {
@@ -814,7 +895,7 @@ bool DifesaProp()
       int codice = 0;
       if (conto <= minimo)
          codice = 1;
-      else if (InpPropObiettivo > 0.0 && conto >= obiettivo)
+      else if (InpPropObiettivo > 0.0 && conto >= obiettivo && GiornoMiglioreOk(g, conto))
          codice = 2;
       if (codice > 0)
       {
@@ -1198,8 +1279,17 @@ void Processa()
       }
       string prop = "";
       if (InpPropSaldo > 0.0)
-         prop = StringLen(g_propFine) > 0 ? ", PROP: FERMO (" + g_propFine + ")"
-                : (g_propBlocco == g_propGiorno ? ", PROP: fermo fino a domani (perdita del giorno)" : ", prop: attiva");
+      {
+         if (StringLen(g_propFine) > 0)
+            prop = ", PROP: FERMO (" + g_propFine + ")";
+         else if (g_propBlocco == g_propGiorno)
+            prop = ", PROP: fermo fino a domani (perdita del giorno)";
+         else if (InpPropObiettivo > 0.0 &&
+                  AccountInfoDouble(ACCOUNT_EQUITY) >= InpPropSaldo * (1.0 + InpPropObiettivo / 100.0))
+            prop = ", prop: obiettivo raggiunto, continuo per la regola del giorno migliore";
+         else
+            prop = ", prop: attiva";
+      }
       Comment(StringFormat("PaniereGrande: rischio %.2f%% a operazione%s, posizioni aperte %d%s",
                            InpRischio, g_frenato ? " (freno: meta')" : "", posizioni, prop));
    }
@@ -1213,7 +1303,8 @@ int OnInit()
       return INIT_PARAMETERS_INCORRECT;
    }
    if (InpPropSaldo < 0.0 || (InpPropSaldo > 0.0 && (!(InpPropPerditaGiorno > 0.0) || !(InpPropPerditaMax > 0.0) ||
-       InpPropPerditaMax >= 100.0 || InpPropObiettivo < 0.0 || InpPropOraGiorno < 0 || InpPropOraGiorno > 23)))
+       InpPropPerditaMax >= 100.0 || InpPropObiettivo < 0.0 || InpPropCostanza < 0.0 || InpPropCostanza > 100.0 ||
+       InpPropOraGiorno < 0 || InpPropOraGiorno > 23)))
    {
       Print("PaniereGrande: impostazioni del conto prop non valide");
       return INIT_PARAMETERS_INCORRECT;
@@ -1266,6 +1357,8 @@ int OnInit()
    g_propBlocco = (long)GVLeggi(GVBase("propBlocco"), -1.0);
    int codice = (int)GVLeggi(GVBase("propFine"), 0.0);
    g_propFine = InpPropSaldo > 0.0 && codice > 0 ? FineProp(codice) : "";
+   g_propStoria = -1;                                      // la regola del giorno migliore si ricalcola dalla storia
+   g_propAvviso = -1;
    if (StringLen(g_propFine) > 0)
       PrintFormat("PaniereGrande: conto prop fermo (%s). Per ripartire cancella la variabile globale %s (tasto F3)",
                   g_propFine, GVBase("propFine"));

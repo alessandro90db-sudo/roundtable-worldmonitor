@@ -17,7 +17,11 @@ chiude prima). A ogni tick tutti i mercati arrivano prima al loro prezzo, poi l'
   6. la difesa per i conti prop (con il conto vero: risultati chiusi e aperti) dal 2024: con la perdita del giorno
      all'1% l'EA si ferma quando il conto scende dell'1% sotto il saldo di inizio giorno, chiude tutto entro il
      giorno, non apre niente fino al giorno dopo e poi riparte; con l'obiettivo al 3% e con la perdita massima
-     allo 0,5% chiude tutto e si ferma per sempre; con i riavvii a meta' barra tutto resta uguale.
+     allo 0,5% chiude tutto e si ferma per sempre; con l'obiettivo al 3% e la regola del giorno migliore al 50%
+     (prove a una fase) continua finche' un giorno vale piu' di meta' del guadagno (risultati chiusi dalla storia
+     del conto; oggi anche quelli aperti) e si ferma al primo momento in cui la regola e' rispettata, controllata
+     qui dalle operazioni chiuse; con i riavvii a meta' barra tutto resta uguale. La stessa regola anche su una
+     storia del conto scritta a mano (giorni che ripartono alle 01:00, swap e commissioni, un prelievo).
 
 Differenze ammesse (contate a parte nel rapporto): le operazioni di piu' giorni che negli studi mancano perche' il
 giorno d'uscita non c'e' ancora o non ha la barra delle 02:00 (lo studio lo guarda in anticipo; l'EA esce quando
@@ -219,10 +223,17 @@ static bool R_conto = false;                     // conto vero: saldo con i risu
 static double R_chiuso = 0;
 struct R_Gv { long long t; string n; double v, conto; };
 static std::vector<R_Gv> R_gvlog;                // variabili della difesa prop, con il conto del momento
+struct R_Deal { long long t; int tipo; double profitto, swap, commissione, tassa; };
+static std::vector<R_Deal> R_deals;              // storia del conto: il saldo iniziale e le chiusure
+static std::vector<long> R_scelte;               // operazioni della storia scelte da HistorySelect
+static const ulong R_DEAL0 = 1000000000UL;       // ticket nella storia: R_DEAL0 + posizione in R_deals
+static long R_storie = 0;                        // quante volte l'EA ha letto la storia
 
 static int R_find(const string& n) { auto it = R_nomi.find(n); return it == R_nomi.end() ? -1 : it->second; }
 static void R_record(const R_Pos& p, double price, int how) {
   R_chiuso += p.dir * (price - p.open) * p.vol;
+  R_deals.push_back({R_now, p.dir > 0 ? (int)DEAL_TYPE_SELL : (int)DEAL_TYPE_BUY, p.dir * (price - p.open) * p.vol,
+                      0, 0, 0});
   R_done.push_back({p.ticket, p.magic, p.s, p.dir, p.time, p.open, R_now, price, how, p.vol}); }
 
 bool SymbolSelect(const string& s, bool sel) { return R_find(s) >= 0; }
@@ -252,6 +263,24 @@ double AccountInfoDouble(ENUM_ACCOUNT_INFO_DOUBLE p) {
   if (p == ACCOUNT_MARGIN_FREE) return 1e18;
   if (!R_conto) return R_saldo;
   return p == ACCOUNT_EQUITY ? R_saldo + R_chiuso + R_aperto() : R_saldo + R_chiuso; }
+// sopra il conto R_soglia si scrive ogni momento in cui l'EA guarda (fino a quando la difesa prop lo ferma)
+static double R_soglia = 0;
+struct R_Eq { long long t; double conto; };
+static std::vector<R_Eq> R_eqlog;
+static void R_guarda() {
+  if (R_soglia > 0) { double e = R_saldo + R_chiuso + R_aperto(); if (e >= R_soglia) R_eqlog.push_back({R_now, e}); } }
+bool HistorySelect(datetime from, datetime to) {
+  R_scelte.clear(); R_storie++;
+  for (size_t k = 0; k < R_deals.size(); k++) if (R_deals[k].t >= from && R_deals[k].t <= to) R_scelte.push_back((long)k);
+  return true; }
+int HistoryDealsTotal() { return (int)R_scelte.size(); }
+ulong HistoryDealGetTicket(int i) { return i >= 0 && i < (int)R_scelte.size() ? R_DEAL0 + (ulong)R_scelte[i] : 0; }
+long HistoryDealGetInteger(ulong t, ENUM_DEAL_PROPERTY_INTEGER p) { const R_Deal& d = R_deals[(size_t)(t - R_DEAL0)];
+  if (p == DEAL_TIME) return d.t; if (p == DEAL_TYPE) return d.tipo; if (p == DEAL_TICKET) return (long)t; return 1; }
+double HistoryDealGetDouble(ulong t, ENUM_DEAL_PROPERTY_DOUBLE p) { const R_Deal& d = R_deals[(size_t)(t - R_DEAL0)];
+  if (p == DEAL_PROFIT) return d.profitto; if (p == DEAL_SWAP) return d.swap; if (p == DEAL_COMMISSION) return d.commissione;
+  if (p == DEAL_FEE) return d.tassa; return 0.0; }
+string HistoryDealGetString(ulong t, ENUM_DEAL_PROPERTY_STRING p) { return ""; }
 long AccountInfoInteger(ENUM_ACCOUNT_INFO_INTEGER p) {
   if (p == ACCOUNT_MARGIN_MODE) return R_hedge ? ACCOUNT_MARGIN_MODE_RETAIL_HEDGING : ACCOUNT_MARGIN_MODE_RETAIL_NETTING;
   return 1; }
@@ -327,6 +356,7 @@ bool GlobalVariableCheck(const string& n) { return R_gv.count(n) > 0; }
 double GlobalVariableGet(const string& n) { return R_gv[n]; }
 datetime GlobalVariableSet(const string& n, double v) { R_gv[n] = v;
   if (n.find("_prop") != string::npos) R_gvlog.push_back({R_now, n, v, R_saldo + R_chiuso + R_aperto()});
+  if (n.find("_propFine") != string::npos) R_soglia = 0;
   return R_now; }
 bool EventSetTimer(int s) { return true; }
 void EventKillTimer() {}
@@ -426,7 +456,7 @@ static void R_tratto(int k, double b, long long t0) {
         if (su) { if (p.dir > 0 && p.tp > 0 && p.tp == x) how = 1; else if (p.dir < 0 && p.sl == x) how = -1; }
         else { if (p.dir > 0 && p.sl == x) how = -1; else if (p.dir < 0 && p.tp > 0 && p.tp == x) how = 1; } }
       if (how != 0) { R_record(p, x, how); R_pos.erase(R_pos.begin() + j); } else j++; }
-    OnTick(); } }
+    R_guarda(); OnTick(); } }
 '''
 
 MAIN = r'''
@@ -455,6 +485,8 @@ int main(int argc, char** argv) {
       else ev.push_back({S.t[j], (int)k, j}); } }
   std::stable_sort(ev.begin(), ev.end(), [](const Ev& a, const Ev& b) { return a.T < b.T; });
   R_now = start; R_saldo = std::atof(argv[5]); R_conto = argc > 6 && std::atoi(argv[6]) == 1;
+  R_soglia = argc > 7 ? std::atof(argv[7]) : 0.0;
+  R_deals.push_back({start - 1, (int)DEAL_TYPE_BALANCE, R_saldo, 0, 0, 0});
   int rc = OnInit();
   if (rc != INIT_SUCCEEDED) { std::cout << "INIT " << rc << "\n"; return 3; }
   static const long long off[4] = {0, 1, 2, 3599};
@@ -481,22 +513,42 @@ int main(int argc, char** argv) {
         R_Sym& S = R_S[ev[e].s]; double P = prezzo(S, ev[e].j, q);
         S.px = P; S.ph = std::max(S.ph, P); S.pl = std::min(S.pl, P); S.tt = tau; }
       R_now = tau;
+      R_guarda();
       OnTick(); }
     a = b; }
   for (auto& p : R_pos) R_done.push_back({p.ticket, p.magic, p.s, p.dir, p.time, p.open, -1, R_S[p.s].px, 9, p.vol});
   std::printf("ticket,magic,s,dir,t_in,p_in,t_out,p_out,how,vol\n");
   for (auto& d : R_done) std::printf("%lu,%lu,%d,%d,%lld,%.17g,%lld,%.17g,%d,%.17g\n", (unsigned long)d.ticket,
                                      (unsigned long)d.magic, d.s, d.dir, d.t_in, d.p_in, d.t_out, d.p_out, d.how, d.vol);
-  std::printf("# riavvii %ld salti %ld modifiche %ld cancellati %ld scaduti %ld rifiutati %ld aperti %ld ordini %ld\n",
-              riavvii, R_salti, R_modifiche, R_cancellati, R_scaduti, R_rifiutati, (long)R_pos.size(),
-              (long)R_ord.size());
+  std::printf("# riavvii %ld salti %ld modifiche %ld cancellati %ld scaduti %ld rifiutati %ld aperti %ld ordini %ld "
+              "storie %ld\n", riavvii, R_salti, R_modifiche, R_cancellati, R_scaduti, R_rifiutati, (long)R_pos.size(),
+              (long)R_ord.size(), R_storie);
   for (const auto& g : R_gvlog) std::printf("@ %s %lld %.17g %.17g\n", g.n.c_str(), g.t, g.v, g.conto);
+  for (const auto& q : R_eqlog) std::printf("%% %lld %.17g\n", q.t, q.conto);
   return 0;
 }
 '''
 
+# la regola del giorno migliore dell'EA su una storia del conto scritta a mano (righe da stdin): "deal t tipo profitto
+# swap commissioni tasse" aggiunge un'operazione alla storia; "vedi t saldo conto" chiede all'EA la regola in quel
+# momento e scrive il giorno migliore prima di oggi, il saldo di inizio oggi e se l'EA si fermerebbe (1) o no (0)
+MAIN_STORIA = r'''
+#include <sstream>
+int main() {
+  R_conto = true; std::string riga;
+  while (std::getline(std::cin, riga)) {
+    std::istringstream in(riga); std::string cmd; in >> cmd;
+    if (cmd == "deal") { R_Deal d; in >> d.t >> d.tipo >> d.profitto >> d.swap >> d.commissione >> d.tassa;
+      R_deals.push_back(d); }
+    else if (cmd == "vedi") { long long t; double saldo, conto; in >> t >> saldo >> conto;
+      R_now = t; R_saldo = saldo; R_chiuso = 0; g_propStoria = -1;
+      int ok = GiornoMiglioreOk(GiornoProp(t), conto) ? 1 : 0;
+      std::printf("%.17g %.17g %d\n", g_propMeglio, g_propBaseOggi, ok); } }
+  return 0; }
+'''
 
-def build(inputs: dict[str, str], workdir: Path, name: str) -> Path:
+
+def build(inputs: dict[str, str], workdir: Path, name: str, main: str = MAIN) -> Path:
     src = EA.read_text(encoding="utf-8")
     for key, value in inputs.items():
         src, k = re.subn(rf"(input\s+\w+\s+{key}\s*=\s*)[^;]+;", rf"\g<1>{value};", src)
@@ -504,7 +556,7 @@ def build(inputs: dict[str, str], workdir: Path, name: str) -> Path:
     cpp = translate(src)
     stub_end = cpp.index("class CTrade")
     body_start = cpp.index("};", stub_end) + 2
-    cpp = cpp[:body_start] + RUNTIME + cpp[body_start:] + MAIN
+    cpp = cpp[:body_start] + RUNTIME + cpp[body_start:] + main
     f = workdir / f"{name}.cpp"
     f.write_text(cpp, encoding="utf-8")
     exe = workdir / name
@@ -516,10 +568,11 @@ def build(inputs: dict[str, str], workdir: Path, name: str) -> Path:
 
 
 def run(exe: Path, pre: Path, start: int, hedging: bool = True, riavvia: int = 0,
-        saldo: float = SALDO, conto: bool = False) -> tuple[int, str]:
-    """`conto`: saldo e conto veri (risultati chiusi e aperti), per la difesa prop; di base il saldo e' fisso."""
+        saldo: float = SALDO, conto: bool = False, soglia: float = 0.0) -> tuple[int, str]:
+    """`conto`: saldo e conto veri (risultati chiusi e aperti), per la difesa prop; di base il saldo e' fisso.
+    `soglia` > 0: scrive ogni momento in cui l'EA guarda con il conto almeno a questo livello (righe "%")."""
     res = subprocess.run([str(exe), str(pre), str(start), "1" if hedging else "0", str(riavvia), repr(saldo),
-                          "1" if conto else "0"],
+                          "1" if conto else "0", repr(soglia)],
                          capture_output=True, text=True)
     return res.returncode, res.stdout
 
@@ -531,7 +584,7 @@ def parse(out: str, base: int = 880000) -> tuple[pd.DataFrame, dict]:
         if ln.startswith("#"):
             w = ln[1:].split()
             meta.update({w[k]: int(w[k + 1]) for k in range(0, len(w) - 1, 2)})
-    df = pd.read_csv(StringIO("\n".join(ln for ln in lines if not ln.startswith(("#", "@")))))
+    df = pd.read_csv(StringIO("\n".join(ln for ln in lines if not ln.startswith(("#", "@", "%")))))
     df["idea"] = df["magic"] - base - 1
     return df.sort_values(["idea", "t_in", "ticket"], kind="stable").reset_index(drop=True), meta
 
@@ -689,6 +742,30 @@ def eventi_prop(out: str) -> pd.DataFrame:
                          for r in righe], columns=["nome", "t", "v", "conto"])
 
 
+def momenti(out: str) -> list[tuple[int, float]]:
+    """I momenti in cui l'EA ha guardato il conto sopra la soglia di run() (righe "%"): istante e conto."""
+    return [(int(r[1]), float(r[2])) for r in (ln.split() for ln in out.splitlines() if ln.startswith("% "))]
+
+
+def regola_giorno_migliore(ea: pd.DataFrame, quando: list[tuple[int, float]], ora: int, quota: float,
+                           saldo: float = SALDO) -> np.ndarray:
+    """Per ogni momento (istante, conto): quota x guadagno meno il giorno migliore della prop, calcolato dalle
+    operazioni chiuse (i giorni prima di oggi con i risultati chiusi, oggi con il conto meno il saldo di inizio
+    giorno). >= 0: regola rispettata. Il giorno della prop riparte all'ora `ora`."""
+    c = ea[ea["t_out"] >= 0]
+    risultato = (c["dir"] * (c["p_out"] - c["p_in"]) * c["vol"]).to_numpy(float)
+    giorno = (c["t_out"].to_numpy(np.int64) - ora * 3600) // 86400
+    s = pd.Series(risultato).groupby(giorno).sum().sort_index()
+    giorni, somme = s.index.to_numpy(np.int64), s.to_numpy(float)
+    massimo, prima = np.maximum.accumulate(np.maximum(somme, 0.0)), np.cumsum(somme)
+    out = []
+    for t, conto in quando:
+        j = int(np.searchsorted(giorni, (t - ora * 3600) // 86400))     # giorni chiusi prima di oggi: [0, j)
+        meglio = max(massimo[j - 1] if j else 0.0, conto - saldo - (prima[j - 1] if j else 0.0))
+        out.append(quota * (conto - saldo) - meglio)
+    return np.array(out, float)
+
+
 def _senza_meta(out: str) -> str:
     return "\n".join(ln for ln in out.splitlines() if not ln.startswith("#"))
 
@@ -732,6 +809,7 @@ def prova_prop(wd: Path, pre: Path, start: int, ultimo: int, ora: int = 1) -> bo
           f"uguale con i riavvii: {'sì' if _senza_meta(out1) == _senza_meta(out) else 'NO'}")
     ok &= a_ok
     # B e C. obiettivo e perdita massima: chiude tutto e si ferma per sempre (anche dopo i riavvii)
+    fermi = {}
     for nome, extra, codice, soglia in (("obiettivo 3%", {"InpPropObiettivo": "3.0"}, 2, 1.03),
                                         ("perdita massima 0,5%", {"InpPropPerditaMax": "0.5"}, 1, 0.995)):
         exe = build({**base, **extra}, wd, "prop_fine")
@@ -745,6 +823,7 @@ def prova_prop(wd: Path, pre: Path, start: int, ultimo: int, ora: int = 1) -> bo
             ok = False
             continue
         t, v, conto = int(fine["t"].iloc[0]), int(fine["v"].iloc[0]), float(fine["conto"].iloc[0])
+        fermi[nome] = (t, conto)
         limite = conto >= soglia * SALDO * (1 - 1e-12) if codice == 2 else conto <= soglia * SALDO * (1 + 1e-12)
         e, c = _chiuse_e_ferme(ea, t, 10**12, ultimo)
         chiuse = bool((ea.loc[ea["t_in"] <= t, "t_out"].between(0, t + 3 * 86400)).all())
@@ -756,7 +835,102 @@ def prova_prop(wd: Path, pre: Path, start: int, ultimo: int, ora: int = 1) -> bo
               f"{'sì' if e else 'NO'}, tutto chiuso {'sì' if chiuse else 'NO'}, uguale con i riavvii "
               f"{'sì' if uguale else 'NO'}")
         ok &= b_ok
-    return ok
+    # D. regola del giorno migliore (prove a una fase): all'obiettivo del 3% si ferma solo se nessun giorno della prop
+    # vale piu' del 50% del guadagno (oggi con i risultati aperti). Ogni momento in cui l'EA guarda il conto sopra
+    # l'obiettivo viene scritto dal simulatore: prima dello stop la regola non deve valere mai, allo stop si'
+    nome = "obiettivo 3% e giorno migliore al 50%"
+    tol = 1e-9 * SALDO
+    soglia = SALDO * (1.0 + 3.0 / 100.0)                   # come nell'EA: saldo x (1 + obiettivo / 100)
+    exe = build({**base, "InpPropObiettivo": "3.0", "InpPropCostanza": "50.0"}, wd, "prop_costanza")
+    rc, out = run(exe, pre, start, conto=True, soglia=soglia)
+    rc1, out1 = run(exe, pre, start, riavvia=1009, conto=True, soglia=soglia)
+    ea, meta = parse(out)
+    fine = eventi_prop(out).query("nome == 'Fine'")
+    quando = momenti(out)
+    if rc != 0 or len(fine) != 1 or len(quando) < 2 or "obiettivo 3%" not in fermi:
+        print(f"[prop: {nome}] l'EA non si e' fermato una volta sola dopo aver aspettato ({len(fine)}, "
+              f"{len(quando)} momenti sopra l'obiettivo)")
+        return False
+    t, v, conto = int(fine["t"].iloc[0]), int(fine["v"].iloc[0]), float(fine["conto"].iloc[0])
+    margine = regola_giorno_migliore(ea, quando, ora, 0.5)
+    t0, c0 = fermi["obiettivo 3%"]
+    toccato = quando[0][0] == t0 and abs(quando[0][1] - c0) <= tol    # dove si ferma l'EA senza la regola
+    aspetta = bool((margine[:-1] < tol).all())
+    ferma = v == 2 and margine[-1] > -tol and quando[-1][0] == t and abs(quando[-1][1] - conto) <= tol
+    e, _ = _chiuse_e_ferme(ea, t, 10**12, ultimo)
+    chiuse = bool((ea.loc[ea["t_in"] <= t, "t_out"].between(0, t + 3 * 86400)).all())
+    storie = 0 < meta.get("storie", 0) <= len(quando)
+    uguale = rc1 == 0 and _senza_meta(out1) == _senza_meta(out)
+    print(f"[prop: {nome}] obiettivo toccato il {pd.Timestamp(t0, unit='s'):%d/%m/%Y %H:%M} "
+          f"({c0 / SALDO * 100 - 100:+.2f}%, dove si ferma senza la regola: {'sì' if toccato else 'NO'}), regola non "
+          f"rispettata nei {len(quando) - 1} momenti fino allo stop: {'sì' if aspetta else 'NO'}; fermo il "
+          f"{pd.Timestamp(t, unit='s'):%d/%m/%Y %H:%M} a {conto / SALDO * 100 - 100:+.2f}% con la regola rispettata: "
+          f"{'sì' if ferma else 'NO'}, nessun ingresso dopo {'sì' if e else 'NO'}, tutto chiuso "
+          f"{'sì' if chiuse else 'NO'}, storia del conto letta {meta.get('storie', 0)} volte, uguale con i riavvii "
+          f"{'sì' if uguale else 'NO'}")
+    return ok and toccato and aspetta and ferma and e and chiuse and storie and uguale
+
+
+COMPRA, VENDE, DEPOSITO = 0, 1, 2                       # tipi delle operazioni nella storia (ENUM_DEAL_TYPE)
+
+
+def giorno_migliore_atteso(storia: list[tuple], t: int, saldo: float, conto: float, ora: int = 1,
+                           iniziale: float = 100000.0, quota: float = 0.5) -> tuple[float, float, int]:
+    """La regola scritta qui da capo: (giorno migliore prima di oggi, saldo di inizio oggi, 1 = si ferma). Contano le
+    compravendite (profitto, swap, commissioni, tasse) dopo l'ultima operazione sul saldo, per giorno della prop."""
+    da = max(x[0] for x in storia if x[1] == DEPOSITO)
+    oggi = (t - ora * 3600) // 86400
+    somme: dict[int, float] = {}
+    for q, tipo, *soldi in storia:
+        g = (q - ora * 3600) // 86400
+        if tipo in (COMPRA, VENDE) and q >= da and g <= oggi:
+            somme[g] = somme.get(g, 0.0) + sum(soldi)
+    meglio = max([0.0] + [v for g, v in somme.items() if g < oggi])
+    base = saldo - somme.get(oggi, 0.0)
+    return meglio, base, int(max(meglio, conto - base) <= quota * (conto - iniziale))
+
+
+def prova_storia(wd: Path) -> bool:
+    """La regola del giorno migliore dell'EA (prove a una fase) su una storia del conto scritta a mano: giorni della
+    prop che ripartono alle 01:00 (un'uscita alle 00:30 conta nel giorno prima), swap, commissioni e tasse, una
+    commissione all'ingresso, un prelievo (conta solo quello che viene dopo), oggi con i risultati aperti (anche
+    quando i chiusi di oggi sono piu' alti dei chiusi piu' aperti). Ogni risposta dell'EA va confrontata con la regola
+    scritta qui da capo."""
+    wd.mkdir(parents=True, exist_ok=True)
+    exe = build({"InpPropSaldo": "100000.0", "InpPropObiettivo": "10.0", "InpPropCostanza": "50.0"}, wd, "storia",
+                main=MAIN_STORIA)
+    D = int(pd.Timestamp("2025-03-03").value // 1_000_000_000)           # un lunedi', mezzanotte del server
+    ore = lambda h: D + int(h * 3600)  # noqa: E731
+    passi = [("deal", (ore(-240), DEPOSITO, 100000.0, 0, 0, 0)),
+             ("deal", (ore(0.5), VENDE, 300.0, 0, 0, 0)),                 # 00:30: giorno della prop di prima
+             ("deal", (ore(1.5), VENDE, 200.0, -5.0, -3.0, -2.0)),
+             ("deal", (ore(2), COMPRA, 0.0, 0, -4.0, 0)),                 # commissione all'ingresso
+             ("deal", (ore(24.9), COMPRA, 50.0, 0, 0, 0)),                # 00:54 del giorno dopo: ancora lunedi'
+             ("deal", (ore(27), VENDE, 400.0, -30.0, -7.0, -3.0)),         # il giorno migliore: 360
+             ("deal", (ore(50), COMPRA, 100.0, 0, 0, 0)),
+             ("vedi", (ore(53), 100996.0, 101060.0)),                     # regola rispettata
+             ("vedi", (ore(53), 100996.0, 100660.0)),                     # guadagno troppo piccolo
+             ("vedi", (ore(53), 100996.0, 101960.0)),                     # oggi, con gli aperti, e' il giorno migliore
+             ("deal", (ore(51), COMPRA, 700.0, 0, 0, 0)),
+             ("vedi", (ore(53), 101696.0, 101396.0)),                     # chiusi di oggi 800, con gli aperti 500
+             ("deal", (ore(52), DEPOSITO, -1000.0, 0, 0, 0)),             # prelievo
+             ("deal", (ore(54), VENDE, 100.0, 0, 0, 0)),
+             ("vedi", (ore(55), 100796.0, 100860.0))]
+    righe = "\n".join(f"{c} " + " ".join(repr(v) for v in x) for c, x in passi) + "\n"
+    res = subprocess.run([str(exe)], input=righe, capture_output=True, text=True)
+    risposte = [tuple(float(v) for v in r.split()) for r in res.stdout.splitlines()]
+    attese, storia = [], []
+    for c, x in passi:
+        if c == "deal":
+            storia.append(x)
+        else:
+            attese.append(giorno_migliore_atteso(list(storia), *x))
+    giuste = sum(1 for a, b in zip(risposte, attese) if abs(a[0] - b[0]) < 1e-6 and abs(a[1] - b[1]) < 1e-6
+                 and int(a[2]) == b[2])
+    fermi = sum(b[2] for b in attese)
+    print(f"[prop: giorno migliore su una storia scritta a mano] risposte giuste {giuste} su {len(attese)} "
+          f"(si ferma in {fermi}, continua in {len(attese) - fermi})")
+    return res.returncode == 0 and len(risposte) == len(attese) and giuste == len(attese) and 0 < fermi < len(attese)
 
 
 # ----------------------------------------------------------------------------- prova
@@ -811,6 +985,7 @@ def main() -> int:
         # difesa per i conti prop, sugli ultimi anni con il conto vero
         ultimo = int(max(dati[s][0].t[-1] for s in dati) * 60)
         ok &= prova_prop(wd / "veri", pre, int(pd.Timestamp(INIZIO_PROP).value // 1_000_000_000), ultimo)
+        ok &= prova_storia(wd / "storia")
     print("ESITO:", "OK" if ok else "DA CONTROLLARE")
     return 0 if ok else 1
 

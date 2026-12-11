@@ -49,6 +49,8 @@ I. Aggiunto dopo, su domanda, quando i risultati delle due fasi erano già noti:
    (l'EA non segue il limite che sale). Rischi del punto F; nel racconto lo 0,2% nella prova (scelto guardando le
    prove veloci: si passa quanto con le due fasi allo 0,2-0,25%) e lo 0,1% nel conto finanziato. Confronto: la
    regola al 30% per i prelievi (le pagine della prop non sono chiare su quale valga per il conto finanziato).
+   Aggiunto dopo, con la regola nell'EA: le impostazioni della guida dell'EA hanno un piccolo margine per le
+   commissioni d'uscita (obiettivo +10,2%, regola al 48%), misurato a parte con il rischio del racconto.
 
     MT5_H1=/cartella/1h FABBRICA_CACHE=/cartella/lavoro python -m research.paniere_prop
 
@@ -104,6 +106,7 @@ UNA_FASE = {"obiettivo": 0.10, "regole": (0.03, 0.10), "costanza": 0.5, "quota":
 DIFESA_UNA = (0.025, 0.095)
 RIF_UNA = 0.002
 COSTANZA_PROVA = 0.3
+MARGINE_EA = (0.102, 0.48)        # punto I: obiettivo e regola nella guida dell'EA (margine per le uscite)
 ESITI = {0: "aperto", 1: "obiettivo", 2: "rotto", 3: "fermo"}
 BLU, ARANCIO, INK, INK2, GRID = "#257de0", "#f47230", "#191919", "#666666", "#e6e6e6"
 
@@ -480,6 +483,8 @@ def analyse(P: dict, op: dict, simboli: list[str]) -> dict:
                 r0 = conti(P, f, UNA_FASE["obiettivo"], d, min_giorni=1, **una)
                 ok = (r1[0] == 1) & (r0[0] == 1) & sel_fasi["tutte"]
                 ritardi[f] = float((r1[1][ok] != r0[1][ok]).mean())
+    r1 = conti(P, RIF_UNA, MARGINE_EA[0], True, min_giorni=1, costanza=MARGINE_EA[1], **una)
+    con_margine = misura_fasi(catena(P, r1, None, una_fin[(RIF_FIN, "EA")])[sel_fasi["tutte"]])
     righe_una_fin = [{"rischio": f, "variante": v, "partenze_da": nome,
                       **misura_fin(una_fin[(f, v)], sel, UNA_FASE["quota"])}
                      for (f, v) in una_fin for nome, sel in sel_fin.items()]
@@ -504,6 +509,7 @@ def analyse(P: dict, op: dict, simboli: list[str]) -> dict:
     return {"fasi": pd.DataFrame(righe_fasi), "fin": pd.DataFrame(righe_fin), "anni": pd.DataFrame(righe_anni),
             "valore": valore, "leve": leve, "catena_rif": c, "n_op": int(op["R"].size),
             "una": pd.DataFrame(righe_una), "una_fin": pd.DataFrame(righe_una_fin), "ritardi": ritardi,
+            "con_margine": con_margine,
             "primo_giorno": int(giorni[sel_fasi["tutte"]].min()), "ultimo_dato": int(P["giorno"][-1])}
 
 
@@ -668,7 +674,12 @@ def report(res: dict) -> str:
     L += ["", "*Giorni*: dalla partenza al conto finanziato, che parte 3 giorni dopo la fine della prova. Con lo "
           f"{_r(RIF_UNA)}, al primo +10% la regola del 50% non è rispettata in "
           f"{int(round(100 * res['ritardi'][RIF_UNA]))} passaggi su 100: il conto va avanti e passa più tardi. L'EA "
-          "invece si ferma all'obiettivo: in quei casi va fatto ripartire con un obiettivo più alto.", "",
+          "fa lo stesso: con `InpPropCostanza` all'obiettivo si ferma solo quando la regola è rispettata. Nella "
+          "guida dell'EA obiettivo e regola hanno un piccolo margine per le commissioni d'uscita "
+          f"(+{MARGINE_EA[0] * 100:.1f}% e {MARGINE_EA[1] * 100:.0f}%): con lo {_r(RIF_UNA)} si passa "
+          f"{int(round(100 * res['con_margine']['p_passa']))} volte su 100 in "
+          f"{_gg(res['con_margine']['giorni_med'])} "
+          "giorni (mediana).".replace("10.2", "10,2"), "",
           "Il conto finanziato a una fase, per 12 mesi, con i prelievi ogni 14 giorni e la regola del 50%:", "",
           "| Rischio a operazione | Perso in 12 mesi | Calo peggiore | Prelevato (media) | € al mese (90%, conto da "
           "100.000) | Dal 2023: perso | Dal 2023: prelevato | Senza difesa: perso | Due fasi: € al mese (80%) |",
